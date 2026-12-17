@@ -1,0 +1,274 @@
+{
+  "schema": 1,
+  "updatedAt": "2026-12-17",
+  "source": "Project handoff sections 10, 13, 14 and docs/command-mode/ROADMAP.md",
+  "statusValues": [
+    "done",
+    "next",
+    "planned",
+    "blocked"
+  ],
+  "items": [
+    {
+      "id": "0A",
+      "title": "Baseline fork and reproducible project",
+      "phase": "0A",
+      "kind": "chore",
+      "status": "done",
+      "dependencies": [],
+      "approvalGate": null,
+      "acceptance": [
+        "Repository seeded from upstream a6f2231 with LICENSE, art notice, README and asset provenance intact",
+        "Read-only upstream remote",
+        "Install with lockfile drift resolved, build, typecheck status and all 91 Vitest files verified",
+        "Demo mode verified in fantasy and sci-fi themes with screenshots, startup, memory and frame measurements",
+        "Pre-existing defects listed; AGENTS.md and docs/command-mode memory set present"
+      ],
+      "evidence": [
+        "EVALUATION.md",
+        "PROJECT_STATE.md"
+      ]
+    },
+    {
+      "id": "0B",
+      "title": "Deterministic simulator and evaluation harness",
+      "phase": "0B",
+      "kind": "implement",
+      "status": "next",
+      "dependencies": [
+        "0A"
+      ],
+      "approvalGate": null,
+      "acceptance": [
+        "Seeded deterministic simulator for 5/20/100/500 agents covering idle, busy, tool calls, subagents, success, failure, delays, cancellation, approval requests, reconnects, resource accounting, event bursts, duplicate/out-of-order delivery and ambiguous acknowledgements",
+        "Scripted replay and fault injection with no credentials or paid calls; demo runs visibly labelled",
+        "Unit/property, contract, Playwright E2E, visual regression and performance/load harnesses",
+        "Baseline measurements at 20/100/500 agents and regression gates"
+      ],
+      "evidence": [
+        "docs/command-mode/EVALUATION.md"
+      ]
+    },
+    {
+      "id": "0C-engine",
+      "title": "Engine bake-off (PixiJS vs one web 3D candidate vs Unity 6 when available without purchase)",
+      "phase": "0C",
+      "kind": "research",
+      "status": "planned",
+      "dependencies": [
+        "0A"
+      ],
+      "approvalGate": "Production engine migration requires product-owner approval after the scorecard",
+      "acceptance": [
+        "Time-boxed isolated experiments on a common five-building 20-agent scene scaling to 100 and 500",
+        "Weighted scorecard (visual 25, performance 25, velocity 20, tooling 15, portability 10, licensing 5)",
+        "Recommendation with uncertainty, migration and cost estimate; no product change"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "0C-creative",
+      "title": "Creative MCP and asset pipeline evaluation",
+      "phase": "0C",
+      "kind": "research",
+      "status": "planned",
+      "dependencies": [
+        "0A"
+      ],
+      "approvalGate": "Paid creative credits, sensitive uploads and final art direction require product-owner approval",
+      "acceptance": [
+        "Evaluation of Blender, Unity, FLORA and Higgsfield MCPs (availability, auth, license, security, cost, output quality)",
+        "One representative concept-to-game-ready asset through a no-cost pipeline or documented blocker",
+        "No product change"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "1",
+      "title": "Command architecture and orchestration core",
+      "phase": "1",
+      "kind": "implement",
+      "status": "planned",
+      "dependencies": [
+        "0B"
+      ],
+      "approvalGate": null,
+      "acceptance": [
+        "Typed versioned command/event contracts with runtime validation at trust boundaries",
+        "Stable agent/task/command/run/world identities separate from observed session IDs",
+        "Server-authoritative task transitions, idempotency, bounded queues and concurrency limits",
+        "Provider capability descriptors, demo/real separation, observation mode preserved",
+        "Resync snapshots and deltas, telemetry and persistence boundary, contract tests passing"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "2",
+      "title": "Playable RTS interactions (MVP-01 through MVP-08)",
+      "phase": "2",
+      "kind": "implement",
+      "status": "planned",
+      "dependencies": [
+        "1"
+      ],
+      "approvalGate": null,
+      "acceptance": [
+        "Selection, shift-click, drag-box, summaries, Ctrl+1-9 control groups with text-input guards",
+        "Contextual capability-labelled command panel and demo task states from simulator events",
+        "Cancel/failure/retry/reconnect and duplicate-command protection; visible simulated label",
+        "Original monitoring and both themes preserved; E2E, visual and 20/100/500 performance evidence"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "3",
+      "title": "Real execution slice (Claude Code first, MVP-09)",
+      "phase": "3",
+      "kind": "implement",
+      "status": "blocked",
+      "dependencies": [
+        "2"
+      ],
+      "approvalGate": "Metered agent runs, paid API calls and real provider execution require explicit product-owner approval",
+      "acceptance": [
+        "Approved managed agent launched in approved workspace, task assigned, validated, acknowledged, executed asynchronously",
+        "Accurate status events, preserved permission prompts, cancel if supported, validated result",
+        "Then evaluate Codex, Grok Build, Grok Bot and other adapters with verified interfaces"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "4",
+      "title": "Visual vertical slice",
+      "phase": "4",
+      "kind": "implement",
+      "status": "blocked",
+      "dependencies": [
+        "0C-engine",
+        "0C-creative"
+      ],
+      "approvalGate": "Final art direction and production engine migration require explicit product-owner approval",
+      "acceptance": [
+        "One polished original mythological settlement (buildings, characters, terrain, lighting, animation, clear UI, stable performance)",
+        "Quality demonstrated against Retold benchmark without copying proprietary assets"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "5",
+      "title": "Civilization management",
+      "phase": "5",
+      "kind": "implement",
+      "status": "planned",
+      "dependencies": [
+        "3"
+      ],
+      "approvalGate": null,
+      "acceptance": [
+        "Persistent squads, specialized roles, shared objectives, dependency-aware tasks",
+        "Budget/concurrency allocation, resource economy, skills and functional buildings"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "6",
+      "title": "Campaigns and scale",
+      "phase": "6",
+      "kind": "implement",
+      "status": "planned",
+      "dependencies": [
+        "5"
+      ],
+      "approvalGate": null,
+      "acceptance": [
+        "Task graphs, approvals, recovery policies, validated deliverables, persistent worlds and expanded integrations",
+        "Actual measured throughput constraints addressed"
+      ],
+      "evidence": []
+    }
+  ],
+  "mvp": [
+    {
+      "id": "MVP-01",
+      "title": "Click, shift-click and drag-box selection across zoom/camera offsets",
+      "phase": "2",
+      "status": "planned",
+      "dependencies": [
+        "1"
+      ]
+    },
+    {
+      "id": "MVP-02",
+      "title": "Selection indicators and summaries without altering execution state",
+      "phase": "2",
+      "status": "planned",
+      "dependencies": [
+        "1"
+      ]
+    },
+    {
+      "id": "MVP-03",
+      "title": "Ctrl+1-9 control groups with text-input and browser-shortcut guards",
+      "phase": "2",
+      "status": "planned",
+      "dependencies": [
+        "1"
+      ]
+    },
+    {
+      "id": "MVP-04",
+      "title": "Contextual command panel distinguishing observed, managed, demo-only and unsupported",
+      "phase": "2",
+      "status": "planned",
+      "dependencies": [
+        "1"
+      ]
+    },
+    {
+      "id": "MVP-05",
+      "title": "Assign instruction to demo units with visible execution states and simulated label",
+      "phase": "2",
+      "status": "planned",
+      "dependencies": [
+        "1"
+      ]
+    },
+    {
+      "id": "MVP-06",
+      "title": "Demo cancel/failure/retry/reconnect and duplicate-command protection",
+      "phase": "2",
+      "status": "planned",
+      "dependencies": [
+        "1"
+      ]
+    },
+    {
+      "id": "MVP-07",
+      "title": "Original monitoring and themes functional with no visual degradation",
+      "phase": "2",
+      "status": "planned",
+      "dependencies": [
+        "1"
+      ]
+    },
+    {
+      "id": "MVP-08",
+      "title": "Reproducible tests, build and benchmarks at 20/100/500 agents with disclosed limitations",
+      "phase": "2",
+      "status": "planned",
+      "dependencies": [
+        "1"
+      ]
+    },
+    {
+      "id": "MVP-09",
+      "title": "One actual supported provider executes a validated task with accurate events and preserved permissions",
+      "phase": "3",
+      "status": "blocked",
+      "dependencies": [
+        "2"
+      ],
+      "approvalGate": "Metered provider execution requires explicit approval"
+    }
+  ]
+}
