@@ -34,24 +34,28 @@ The demo was started with the documented `npm run demo` command under an isolate
 driven through the real toolbar button in headless Chrome via CDP at 1440x900, device scale factor 1.
 Measured values are recorded in `baseline-measurements.json`:
 
-- Startup (`npm run demo` spawn to ready): server `/health` answered in 587 ms; client HTTP answered
-  once both were ready at 604 ms total. `/health` payload: `{"ok":true,"demo":true}`.
-- Process memory (RSS tree of the `npm run demo` process group, 8 processes): 550.5 MB after startup,
-  461.2 MB after capture. Headless Chrome tree (7 processes) after capture: 909.8 MB total.
-- Page JS heap after each theme's sample: fantasy 18.5 MB used / 22.8 MB total; sci-fi 23.7 MB used /
-  49.3 MB total.
-- Frame timing over 480 requestAnimationFrame intervals (~30 s) in headless Chrome (`--headless=new`),
+- Startup (`npm run demo` spawn to ready): server `/health` answered in 805 ms; client HTTP answered
+  17 ms later, both ready 823 ms after spawn. `/health` payload: `{"ok":true,"demo":true}`.
+- Process memory (RSS tree of the `npm run demo` process group, 8 processes): 547.3 MB after startup,
+  488.7 MB after capture. Headless Chrome tree (7 processes) after capture: 904.4 MB total.
+- Page JS heap after each theme's sample: fantasy 18.9 MB used / 23.3 MB total; sci-fi 28.7 MB used /
+  51.0 MB total.
+- Frame timing over 480 requestAnimationFrame intervals (~28-32 s) in headless Chrome (`--headless=new`),
   1440x900 at device scale 1, 2 demo sessions:
-  - fantasy: 16.1 FPS average, mean 62.3 ms, p50 50.1 ms, p95 133.2 ms, p99 133.4 ms, max 150 ms,
-    423 of 480 frames over 16.7 ms.
-  - sci-fi: 15.8 FPS average, mean 63.3 ms, p50 66.6 ms, p95 133.3 ms, p99 133.4 ms, max 133.4 ms,
-    386 of 480 frames over 16.7 ms.
+  - fantasy: 15.1 FPS average, mean 66.3 ms, p50 66.6 ms, p95 116.8 ms, p99 133.4 ms, max 150 ms,
+    435 of 480 frames over 16.7 ms.
+  - sci-fi: 16.9 FPS average, mean 59.2 ms, p50 50.0 ms, p95 116.7 ms, p99 133.3 ms, max 133.4 ms,
+    401 of 480 frames over 16.7 ms.
+- Run-to-run variation: a first capture of the same tree measured startup 587 ms server / 604 ms both
+  ready, RSS 550.5 MB / 461.2 MB, Chrome 909.8 MB, heap 18.5 / 23.7 MB and 16.1 / 15.8 FPS with p95
+  ~133 ms. Treat these as indicative baseline observations, not stable benchmark results.
 - Theme switch through the real Sci-Fi toolbar button worked; localStorage recorded `scifi` and the
   sci-fi canvas rendered (see screenshot). Both themes showed the two demo sessions, tasks, resource bar,
   minimap and portraits in the captured page text.
 - Screenshots: `baseline-fantasy.png` (1.15 MB) and `baseline-scifi.png` (760 KB) in the task evidence
   folder.
-- Console: only one error, a 404 for `/favicon.ico`; no page exceptions.
+- Console: one error, a 404 for `/favicon.ico`, plus PixiJS `[Cache] already has key` warnings for
+  `fable-default` sprite frames after switching theme; no page exceptions.
 
 These are baseline observations of the unmodified upstream demo at 2 sessions, not the 20/100/500-agent
 targets below. The ~16 FPS reading comes from headless Chrome on this machine (scheduling/rendering in
@@ -74,6 +78,8 @@ real-display measurement. The agreed benchmark target for future 60 FPS gates is
 8. Server build verdict: root `build` does not typecheck `packages/server` sources, so type regressions in
    server code are not caught by the root build script.
 9. Browser console logs a 404 for `/favicon.ico` on the demo page.
+10. PixiJS logs duplicate `[Cache] already has key: fable-default__idle_*` / `walk_*` warnings after a
+    theme switch in the demo.
 
 ## Targets (unmeasured goals from the handoff)
 

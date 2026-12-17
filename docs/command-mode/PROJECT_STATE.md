@@ -22,11 +22,13 @@ Last updated: 2026-12-17 (Phase 0A baseline complete).
   `packages/server/src/server.ts:181`.
 - `npm test`: 91 files, 567 tests passed (55 server files / 338 tests; 36 client files / 229 tests).
 - `npm run demo`: starts demo server (127.0.0.1:8123, `/health` `{"ok":true,"demo":true}`) and Vite client
-  (`http://localhost:5173`); both ready ~604 ms after spawn; screenshots captured for fantasy and sci-fi at
-  1440x900; page had one console error (404 `/favicon.ico`).
+  (`http://localhost:5173`); both ready ~823 ms after spawn; screenshots captured for fantasy and sci-fi at
+  1440x900; page had one console error (404 `/favicon.ico`) and PixiJS cache-key warnings after theme switch.
 - Baseline measurements (this Mac mini, Apple M4, 16 GB, macOS 27.2.1, Node 22.22.3, Chrome 159):
-  server/client process tree RSS 550.5 MB after startup (461.2 MB after capture); Chrome tree 909.8 MB;
-  JS heap 18.5 MB (fantasy) / 23.7 MB (sci-fi); headless rAF average ~16 FPS, p95 ~133 ms on both themes.
+  server/client process tree RSS 547.3 MB after startup (488.7 MB after capture); Chrome tree 904.4 MB;
+  JS heap 18.9 MB (fantasy) / 28.7 MB (sci-fi); headless rAF average 15.1 FPS (fantasy) / 16.9 FPS
+  (sci-fi), p95 116.8 / 116.7 ms. A first capture measured 587/604 ms startup, 550.5/461.2 MB RSS,
+  909.8 MB Chrome, 18.5/23.7 MB heap and 16.1/15.8 FPS; run-to-run variation is recorded in EVALUATION.md.
   See `EVALUATION.md` for method and caveats.
 - Assets: 126 files, 1.7 MB under `packages/client/public/assets` (fantasy, scifi, emblems); LICENSE art
   notice and `assets-manifest.json` intact.
@@ -42,6 +44,8 @@ Last updated: 2026-12-17 (Phase 0A baseline complete).
 7. Demo timeline uses wall-clock timers with fixed 2 heroes + 1 peon; not a seeded deterministic simulator.
 8. Root build does not typecheck server workspace sources.
 9. Demo page logs 404 for `/favicon.ico`.
+10. PixiJS logs duplicate `[Cache] already has key` warnings for `fable-default` sprite frames after a
+    theme switch in the demo.
 
 ## Immediate next steps
 

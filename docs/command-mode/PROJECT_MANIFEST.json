@@ -107,8 +107,8 @@
     },
     "demo": {
       "command": "npm run demo",
-      "serverHealthMs": 587,
-      "bothReadyMs": 604,
+      "serverHealthMs": 805,
+      "bothReadyMs": 823,
       "themesVerified": [
         "fantasy",
         "scifi"
@@ -120,25 +120,42 @@
       "measurementsFile": "baseline-measurements.json",
       "method": "headless Chrome --headless=new via CDP, 1440x900, isolated HOME",
       "rssNodeTreeMb": {
-        "afterStartup": 550.5,
-        "afterCapture": 461.2
+        "afterStartup": 547.3,
+        "afterCapture": 488.7
       },
-      "rssChromeTreeMb": 909.8,
+      "rssChromeTreeMb": 904.4,
       "frameStats": {
         "fantasy": {
-          "avgFps": 16.1,
-          "p95Ms": 133.2,
+          "avgFps": 15.1,
+          "p95Ms": 116.8,
           "p99Ms": 133.4
         },
         "scifi": {
-          "avgFps": 15.8,
-          "p95Ms": 133.3,
-          "p99Ms": 133.4
+          "avgFps": 16.9,
+          "p95Ms": 116.7,
+          "p99Ms": 133.3
         }
       },
       "jsHeapUsedMb": {
-        "fantasy": 18.5,
-        "scifi": 23.7
+        "fantasy": 18.9,
+        "scifi": 28.7
+      },
+      "firstCapture": {
+        "serverHealthMs": 587,
+        "bothReadyMs": 604,
+        "rssNodeTreeMb": {
+          "afterStartup": 550.5,
+          "afterCapture": 461.2
+        },
+        "rssChromeTreeMb": 909.8,
+        "avgFps": {
+          "fantasy": 16.1,
+          "scifi": 15.8
+        },
+        "jsHeapUsedMb": {
+          "fantasy": 18.5,
+          "scifi": 23.7
+        }
       }
     },
     "evidenceFolder": "task evidence folder (not committed)",
@@ -163,7 +180,8 @@
     "Demo mode not visibly labelled in client UI",
     "Demo uses wall-clock timers, not a seeded deterministic simulator",
     "Root build does not typecheck server workspace sources",
-    "Demo page logs 404 for /favicon.ico"
+    "Demo page logs 404 for /favicon.ico",
+    "PixiJS duplicate cache-key warnings for fable-default sprite frames after a theme switch"
   ],
   "openUpstreamItemsAtBaseline": {
     "issues": [
