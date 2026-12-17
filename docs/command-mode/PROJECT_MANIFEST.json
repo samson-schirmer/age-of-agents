@@ -43,7 +43,8 @@
     "webSocketPath": "/ws",
     "clientDevUrl": "http://localhost:5173",
     "demoScenarioLoopSeconds": 58,
-    "demoSessions": 3
+    "demoSessions": 2,
+    "demoAgents": 3
   },
   "themes": [
     "fantasy",
