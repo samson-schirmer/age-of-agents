@@ -6,7 +6,6 @@ import {
   type CommandId,
   type CommandKind,
   type CommandReceipt,
-  type CommandReceiptCode,
   type ProviderDescriptor,
   type QueueState,
   type TaskId,
@@ -14,18 +13,28 @@ import {
   type WorldId,
 } from '@agent-citadel/shared';
 
+export type SubmissionStatus =
+  | { kind: 'pending' }
+  | { kind: 'acknowledged'; via: 'receipt'; receipt: CommandReceipt }
+  | { kind: 'acknowledged'; via: 'resync' }
+  | { kind: 'rejected'; source: 'receipt'; receipt: CommandReceipt }
+  | { kind: 'rejected'; source: 'world-reset' | 'wire-error'; reason: string };
+
 export interface SubmissionRecord {
   /** Exact envelope reused when reconnecting, so idempotency keeps one task/run. */
   envelope: CommandEnvelopeV1;
   /** Observed session id this command belongs to, when known at submission time. */
   sessionId?: string;
   createdAt: number;
-  /** True until a receipt, task event or resync confirms the command reached the server. */
-  transportPending: boolean;
-  receipt?: CommandReceipt;
-  rejectionCode?: CommandReceiptCode;
-  rejectedReason?: string;
-  reconciledFromResync?: boolean;
+  status: SubmissionStatus;
+}
+
+/** Receipt carried by a receipt-derived acknowledgment or rejection. */
+export function submissionReceipt(submission: SubmissionRecord): CommandReceipt | undefined {
+  const status = submission.status;
+  if (status.kind === 'acknowledged' && status.via === 'receipt') return status.receipt;
+  if (status.kind === 'rejected' && status.source === 'receipt') return status.receipt;
+  return undefined;
 }
 
 export function submissionCommandId(submission: SubmissionRecord): CommandId {
@@ -95,7 +104,7 @@ function trimSubmissions(submissions: Record<string, SubmissionRecord>): Record<
   const recent = new Set(entries.slice(-MAX_SUBMISSIONS));
   return Object.fromEntries(
     entries
-      .filter((entry) => recent.has(entry) || entry.transportPending)
+      .filter((entry) => recent.has(entry) || entry.status.kind === 'pending')
       .map((entry) => [submissionCommandId(entry), entry]),
   );
 }
@@ -143,12 +152,11 @@ function reconcileSubmissionForTask(
 ): Record<string, SubmissionRecord> {
   let next = submissions;
   for (const submission of Object.values(next)) {
+    if (submission.status.kind !== 'pending') continue;
     const commandId = submissionCommandId(submission);
     if (!taskReferencesCommand(task, commandId)) continue;
-    if (!submission.transportPending && (submission.reconciledFromResync || submission.receipt?.accepted)) continue;
     next = withSubmission(next, commandId, {
-      transportPending: false,
-      ...(submission.receipt ? {} : { reconciledFromResync: submission.reconciledFromResync ?? true }),
+      status: { kind: 'acknowledged', via: 'resync' },
     });
   }
   return next;
@@ -158,18 +166,10 @@ function applyReceipt(data: CommandStateData, receipt: CommandReceipt): CommandS
   let submissions = data.submissions;
   const existing = submissions[receipt.commandId];
   if (existing) {
-    submissions = withSubmission(submissions, receipt.commandId, {
-      transportPending: false,
-      receipt,
-      ...(receipt.taskId !== undefined ? { taskId: receipt.taskId } : {}),
-      ...(receipt.runId !== undefined ? { runId: receipt.runId } : {}),
-      ...(receipt.accepted
-        ? {}
-        : {
-            rejectionCode: receipt.code,
-            rejectedReason: receipt.reason ?? receipt.code,
-          }),
-    });
+    const status: SubmissionStatus = receipt.accepted
+      ? { kind: 'acknowledged', via: 'receipt', receipt }
+      : { kind: 'rejected', source: 'receipt', receipt };
+    submissions = withSubmission(submissions, receipt.commandId, { status });
   }
   return { ...data, submissions };
 }
@@ -211,14 +211,15 @@ function reduceSnapshot(data: CommandStateData, event: Extract<CommandEventV1, {
     // not carry over, and an unacknowledged command is not retried automatically.
     submissions = {};
     for (const sub of Object.values(data.submissions)) {
-      if (!sub.transportPending) continue;
+      if (sub.status.kind !== 'pending') continue;
       const commandId = submissionCommandId(sub);
       submissions[commandId] = {
         ...sub,
-        transportPending: false,
-        rejectionCode: 'provider-error',
-        rejectedReason: 'Server restarted; unacknowledged command was not retried automatically',
-        reconciledFromResync: true,
+        status: {
+          kind: 'rejected',
+          source: 'world-reset',
+          reason: 'Server restarted; unacknowledged command was not retried automatically',
+        },
       };
     }
   }
@@ -262,13 +263,11 @@ export const useCommand = create<CommandStore>((set) => ({
   applyError: (errors, commandId) =>
     set((state) => {
       let next = addCommandError(state, errors, commandId);
-      if (commandId !== undefined && next.submissions[commandId]?.transportPending) {
+      if (commandId !== undefined && next.submissions[commandId]?.status.kind === 'pending') {
         next = {
           ...next,
           submissions: withSubmission(next.submissions, commandId, {
-            transportPending: false,
-            rejectionCode: 'provider-error',
-            rejectedReason: errors[0] ?? 'command-error',
+            status: { kind: 'rejected', source: 'wire-error', reason: errors[0] ?? 'command-error' },
           }),
         };
       }
@@ -280,6 +279,6 @@ export const useCommand = create<CommandStore>((set) => ({
 /** Submissions still waiting for a receipt/confirmation, in creation order. */
 export function pendingOutbox(data: CommandStateData): SubmissionRecord[] {
   return Object.values(data.submissions)
-    .filter((sub) => sub.transportPending)
+    .filter((sub) => sub.status.kind === 'pending')
     .sort((a, b) => a.createdAt - b.createdAt || submissionCommandId(a).localeCompare(submissionCommandId(b)));
 }

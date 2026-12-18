@@ -121,7 +121,10 @@ server orchestration; client depends on shared contracts and a renderer-independ
   and on `window` (capture phase) for move/up. It draws a DOM `.selection-box` overlay in the canvas host,
   so box feedback works without the Pixi ticker (including `?eval=frozen` visual captures). Left drag is
   selection, so the viewport's drag plugin is restricted to middle/right buttons; wheel zoom is unchanged.
-  Touch taps select (touch drags pan the camera) and arrow keys pan the camera for trackpad users.
+  Touch taps select (touch drags pan the camera) and arrow keys pan the camera for trackpad users
+  (`resolveShortcut` returns `{ kind: 'pan', dx, dy }` and `installGlobalShortcuts` calls
+  `GameView.panBy`). Building taps are suppressed by pointer id after a box drag or unit click, so a unit
+  standing over a building still selects the unit without a wall-clock window.
   Clicks hit-test nearest live unit screen points (peons map to their parent session), shift-click toggles
   membership, empty terrain/`Escape`/Clear selection clears indicators and summaries. Selection lives in
   `useWorld` (`selectedSessionIds` with the first id as primary, and `controlGroups`) and is pruned on
@@ -130,28 +133,35 @@ server orchestration; client depends on shared contracts and a renderer-independ
   combinations) to assign the current selection and 1–9 to recall a group, outside editable targets,
   dialogs and without hijacking browser shortcuts inside text inputs. The store returns whether an
   assignment or recall changed something, and `preventDefault` is called only then (and for Escape only
-  when a selection exists), so inactive shortcuts stay available to the browser. Editable elements
-  (`input`, `textarea`, `select`, `contenteditable`, `role=textbox/combobox`) and focus inside a
-  `[role=dialog]` ignore game shortcuts; Escape clears selection when no dialog owns the key.
+  when a selection exists), so inactive shortcuts stay available to the browser. Arrow keys resolve to a
+  pan action in the same pure shortcut table and move the camera through `GameView.panBy` with the same
+  clamping as drag pan. Editable elements (`input`, `textarea`, `select`, `contenteditable`,
+  `role=textbox/combobox`) and focus inside a `[role=dialog]` ignore game shortcuts; Escape clears selection
+  when no dialog owns the key.
 - **Command capability panel**: `packages/client/src/command/capabilities.ts` derives categories from the
   server's agent and provider descriptors: `managed` (`real`), `demo-only` (`simulated`), `observed`
-  (observation-only) and `unsupported` (unknown provider or missing action). `CommandPanel.tsx` shows
-  contextual badges, selected chips, disabled controls with reasons for unsupported/observed units, and
-  the visible simulated-execution labels. Observation mode remains monitoring-only and has no simulation
-  banner.
-- **Command ledger and transport**: `ws.ts` narrows shared command socket messages with the contract
-  constants and validates `command-event` payloads once at the wire; `command-store.ts` keeps a bounded
-  client-side ledger keyed by `commandId` (receipts, task states, agent registrations, resync
-  snapshots/deltas) with errors bounded separately, applying typed events through a plain reducer.
-  A `command-error` carrying a `commandId` drops that submission from the pending outbox.
+  (observation-only) and `unsupported` (unknown provider or missing action). It also owns the pure
+  cancel/retry task-command policy (`TASK_COMMAND_SPECS`, `taskActionFor`) shared by task views and the
+  command client. `CommandPanel.tsx` shows contextual badges (without duplicating the unsupported badge),
+  selected chips, disabled controls with reasons for unsupported/observed units, and the visible
+  simulated-execution labels. Observation mode remains monitoring-only and has no simulation banner.
+- **Command ledger and transport**: `@agent-citadel/shared` owns `parseCommandSocketMessage` next to
+  `validateCommandEvent` and `commandIdOf`; `ws.ts` forwards validated messages, so command events are
+  validated once at the wire. `command-store.ts` keeps a bounded client-side ledger keyed by `commandId`
+  (receipts, task states, agent registrations, resync snapshots/deltas) with errors bounded separately,
+  applying typed events through a plain reducer. Each `SubmissionRecord` stores one required envelope and
+  a discriminated `status`: `pending`, `acknowledged` (`via: 'receipt' | 'resync'`), or `rejected`
+  (`source: 'receipt' | 'world-reset' | 'wire-error'`). Reconcile moves pending to resync acknowledgment;
+  pending outbox and trimming filter `status.kind === 'pending'`; a `command-error` carrying a
+  `commandId` records a wire-error rejection and drops that submission from the pending outbox. No
+  terminal state or provider receipt is invented.
   `command-client.ts` subscribes on socket open, sends versioned envelopes, debounces identical quick
-  clicks (300 ms) and reuses pending identical assignments; submissions store one required envelope as
-  the source of command id/kind/payload. No terminal state is invented. Reconnect sends `sinceRevision`
-  with the last `worldId`; `CommandGateway.resync` serves a delta only when the world matches and
-  otherwise a full snapshot (a restarted server is a new world and stale tasks/acknowledged history do
-  not carry over). Still-pending submissions are
-  resent with the identical envelope/`commandId` after resync so server idempotency keeps one task/run.
-  `task-view.ts` builds ordered pending → acknowledged → queued → running → terminal steps and attach
+  clicks (300 ms) and reuses pending identical assignments through one `findPendingSubmission` lookup.
+  Reconnect sends `sinceRevision` with the last `worldId`; `CommandGateway.resync` serves a delta only
+  when the world matches and otherwise a full snapshot (a restarted server is a new world and stale
+  tasks/acknowledged history do not carry over). Still-pending submissions are resent with the identical
+  envelope/`commandId` after resync so server idempotency keeps one task/run. `task-view.ts` builds ordered
+  pending → acknowledged → queued → running → terminal steps from the status union and attaches
   cancel/retry actions only when capability and task state allow.
 - **Demo CLI hooks**: `packages/server/src/cli-args.ts` adds `--command-ms <ms>` (simulated run duration)
   and `--fail-first-task` (demo-only fault: attempt 1 fails, retry succeeds), threaded into `startServer`'s

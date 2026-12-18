@@ -98,8 +98,6 @@ describe('SelectionController pointer gestures', () => {
   }
 
   it('drives touch/click, box, shift-box, empty-click clear and click suppression through one selection list', () => {
-    const now = vi.spyOn(performance, 'now').mockReturnValue(1000);
-
     down(100, 100, false, 'touch');
     up(100, 100);
     expect(useWorld.getState().selectedSessionIds).toEqual(['h1']);
@@ -112,16 +110,15 @@ describe('SelectionController pointer gestures', () => {
     move(350, 150);
     up(350, 150, true);
     expect(useWorld.getState().selectedSessionIds).toEqual(['h1', 'h2']);
-    expect(controller.shouldSuppressClick()).toBe(true);
-
-    now.mockReturnValue(1120);
-    expect(controller.shouldSuppressClick()).toBe(false);
+    expect(controller.shouldSuppressClick(2)).toBe(false);
+    expect(controller.shouldSuppressClick(1)).toBe(true);
+    expect(controller.shouldSuppressClick(1)).toBe(false);
 
     down(250, 50);
     move(550, 150);
     up(550, 150);
     expect(useWorld.getState().selectedSessionIds).toEqual(['h2', 'h3']);
-    expect(controller.shouldSuppressClick()).toBe(true);
+    expect(controller.shouldSuppressClick(1)).toBe(true);
 
     down(700, 500);
     up(700, 500);

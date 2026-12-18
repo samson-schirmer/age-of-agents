@@ -48,7 +48,7 @@ Last updated: 2026-12-18 (Phase 2 playable demo RTS interactions complete locall
   FPS 13.63/14.24/11.3, lag p95 116/127/1466 ms, peak server RSS 96.2/142.4/355.2 MB, backlog 4423;
   the same absolute targets remain missed.
 - Root `npm run build`: exit 0 (client typecheck + Vite 848 modules; esbuild server bundle). Server
-  workspace `tsc` still fails only on pre-existing `TS7006` at `packages/server/src/server.ts:311`.
+  workspace `tsc` still fails only on pre-existing `TS7006` at `packages/server/src/server.ts:306`.
 - Evidence logs are in the task evidence folder (not committed): `unit-tests.log`, `unit-repeats-10x.log`,
   `full-e2e.log`, `rts-e2e-repeats-10x.log`, `visual-repeats-10x.log`, `bench-gate.log`, `bench-gate-fix.log`, `build.log`,
   `server-typecheck.log`, `mutation.log`, `mutation-e2e.log`, `mutation-e2e-server.log`.
@@ -67,7 +67,7 @@ Last updated: 2026-12-18 (Phase 2 playable demo RTS interactions complete locall
 
 ## Open defects and limitations
 
-1. Server `tsc` fails on pre-existing `TS7006` at `packages/server/src/server.ts:311`; root build skips
+1. Server `tsc` fails on pre-existing `TS7006` at `packages/server/src/server.ts:306`; root build skips
    server `tsc`.
 2. 60 FPS / p95 16.7 ms at 20 agents and 150 ms event-lag p95 at 500 agents are missed by the recorded
    headless-Chrome baseline/fresh run; no real-display GPU-composited measurement exists yet, and

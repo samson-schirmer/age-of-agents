@@ -1,3 +1,4 @@
+import './_setup-localstorage'; // shortcuts reaches getGameView -> settings, which reads localStorage at init
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { HeroSnapshot } from '@agent-citadel/shared';
 import { useWorld } from '../src/store';
@@ -66,6 +67,10 @@ describe('selection shortcut guards', () => {
     expect(resolveShortcut({ ...base, key: '9', code: 'Numpad9', ctrlKey: true })).toEqual({ kind: 'assign-group', group: 9 });
     expect(resolveShortcut({ ...base, key: '2', code: 'Digit2' })).toEqual({ kind: 'recall-group', group: 2 });
     expect(resolveShortcut({ ...base, key: '3' })).toEqual({ kind: 'recall-group', group: 3 });
+    expect(resolveShortcut({ ...base, key: 'ArrowLeft' })).toEqual({ kind: 'pan', dx: -96, dy: 0 });
+    expect(resolveShortcut({ ...base, key: 'ArrowRight' })).toEqual({ kind: 'pan', dx: 96, dy: 0 });
+    expect(resolveShortcut({ ...base, key: 'ArrowUp' })).toEqual({ kind: 'pan', dx: 0, dy: -96 });
+    expect(resolveShortcut({ ...base, key: 'ArrowDown' })).toEqual({ kind: 'pan', dx: 0, dy: 96 });
   });
 
   it('does not steal typing, OS shortcuts or other combinations', () => {
@@ -76,6 +81,9 @@ describe('selection shortcut guards', () => {
     expect(resolveShortcut({ ...base, altKey: true, key: '1' })).toBeNull();
     expect(resolveShortcut({ ...base, ctrlKey: true, shiftKey: true })).toBeNull();
     expect(resolveShortcut({ ...base, shiftKey: true })).toBeNull();
+    expect(resolveShortcut({ ...base, key: 'ArrowLeft', editable: true })).toBeNull();
+    expect(resolveShortcut({ ...base, key: 'ArrowLeft', metaKey: true })).toBeNull();
+    expect(resolveShortcut({ ...base, key: 'ArrowLeft', ctrlKey: true })).toBeNull();
     expect(resolveShortcut({ ...base, key: 'a' })).toBeNull();
   });
 

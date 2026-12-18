@@ -1,11 +1,15 @@
 import {
   COMMAND_KINDS,
+  canRetryTask,
   commandSupportMatrix,
   isSimulatedExecution,
+  isTerminalTaskState,
   type AgentIdentity,
+  type CommandBodyV1,
   type CommandKind,
   type ExecutionMode,
   type ProviderDescriptor,
+  type TaskSnapshot,
 } from '@agent-citadel/shared';
 
 /** Contextual capability category shown in the command panel. */
@@ -41,7 +45,7 @@ function actionCategoryFor(descriptor: ProviderDescriptor, kind: CommandKind): C
   return commandSupportMatrix(descriptor)[kind] ? categoryForExecution(descriptor.execution) : 'unsupported';
 }
 
-function actionStateFor(descriptor: ProviderDescriptor | undefined): Record<CommandKind, CapabilityCategory> {
+export function actionStateFor(descriptor: ProviderDescriptor | undefined): Record<CommandKind, CapabilityCategory> {
   const actionState = {} as Record<CommandKind, CapabilityCategory>;
   for (const kind of COMMAND_KINDS) {
     actionState[kind] = descriptor ? actionCategoryFor(descriptor, kind) : 'unsupported';
@@ -55,8 +59,40 @@ export function commandActionState(
   providers: Record<string, ProviderDescriptor>,
   kind: CommandKind,
 ): CapabilityCategory {
-  const descriptor = providerId ? providers[providerId] : undefined;
-  return descriptor ? actionCategoryFor(descriptor, kind) : 'unsupported';
+  return actionStateFor(providerId ? providers[providerId] : undefined)[kind];
+}
+
+export const TASK_COMMAND_KINDS = ['cancel-task', 'retry-task'] as const;
+export type TaskCommandKind = (typeof TASK_COMMAND_KINDS)[number];
+
+interface TaskCommandSpec {
+  allowed(task: TaskSnapshot): boolean;
+  body(task: TaskSnapshot): CommandBodyV1;
+}
+
+export const TASK_COMMAND_SPECS: Record<TaskCommandKind, TaskCommandSpec> = {
+  'cancel-task': {
+    allowed: (task) => !isTerminalTaskState(task.state),
+    body: (task) => ({
+      kind: 'cancel-task',
+      taskId: task.taskId,
+      runId: task.runId,
+      reason: 'cancelled from command panel',
+    }),
+  },
+  'retry-task': {
+    allowed: (task) => canRetryTask(task.state),
+    body: (task) => ({
+      kind: 'retry-task',
+      taskId: task.taskId,
+      reason: 'retried from command panel',
+    }),
+  },
+};
+
+/** Picks the one task command allowed for this snapshot from the shared specs. */
+export function taskActionFor(task: TaskSnapshot): TaskCommandKind | undefined {
+  return TASK_COMMAND_KINDS.find((kind) => TASK_COMMAND_SPECS[kind].allowed(task));
 }
 
 export function findAgentForSession(

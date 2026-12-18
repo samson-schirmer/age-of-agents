@@ -1,4 +1,5 @@
 import { useWorld } from './store';
+import { getGameView } from './game/view';
 
 /** Minimal editable-target shape so the guard is testable without a DOM. */
 export interface EditableLike {
@@ -40,8 +41,19 @@ export interface ShortcutInput {
 export type ShortcutAction =
   | { kind: 'assign-group'; group: number }
   | { kind: 'recall-group'; group: number }
+  | { kind: 'pan'; dx: number; dy: number }
   | { kind: 'clear-selection' }
   | null;
+
+const ARROW_PAN_PX = 96;
+
+function arrowPan(key: string): { dx: number; dy: number } | undefined {
+  if (key === 'ArrowLeft') return { dx: -ARROW_PAN_PX, dy: 0 };
+  if (key === 'ArrowRight') return { dx: ARROW_PAN_PX, dy: 0 };
+  if (key === 'ArrowUp') return { dx: 0, dy: -ARROW_PAN_PX };
+  if (key === 'ArrowDown') return { dx: 0, dy: ARROW_PAN_PX };
+  return undefined;
+}
 
 function digitFrom(input: { key: string; code?: string }): number | undefined {
   const fromKey = /^([1-9])$/.exec(input.key)?.[1];
@@ -66,6 +78,8 @@ export function resolveShortcut(input: ShortcutInput): ShortcutAction {
   }
   if (!input.shiftKey && input.key === 'Escape') return { kind: 'clear-selection' };
   if (input.shiftKey) return null;
+  const pan = arrowPan(input.key);
+  if (pan) return { kind: 'pan', dx: pan.dx, dy: pan.dy };
   const digit = digitFrom(input);
   return digit === undefined ? null : { kind: 'recall-group', group: digit };
 }
@@ -94,6 +108,10 @@ export function installGlobalShortcuts(): () => void {
     }
     if (action.kind === 'recall-group') {
       if (world.recallControlGroup(action.group)) event.preventDefault();
+      return;
+    }
+    if (action.kind === 'pan') {
+      if (getGameView()?.panBy(action.dx, action.dy)) event.preventDefault();
       return;
     }
     const hasSelection = world.selectedSessionIds.length > 0 || world.selectedBuildingId !== undefined;

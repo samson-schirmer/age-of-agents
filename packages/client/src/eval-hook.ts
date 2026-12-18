@@ -46,6 +46,7 @@ export interface SelectionDiagnostics {
 }
 
 export interface SubmissionDiagnostic extends SubmissionRecord {
+  transportPending: boolean;
   commandId: CommandId;
   kind: CommandKind;
   prompt?: string;
@@ -137,6 +138,7 @@ export function installEvalHook(): void {
         tasks: Object.values(command.tasks),
         submissions: Object.values(command.submissions).map((submission) => ({
           ...submission,
+          transportPending: submission.status.kind === 'pending',
           commandId: submissionCommandId(submission),
           kind: submissionKind(submission),
           prompt: submissionPrompt(submission),

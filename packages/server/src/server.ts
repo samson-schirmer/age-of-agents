@@ -7,7 +7,7 @@ import {
   DEMO_PROVIDER_ID,
   WS_PATH,
   asWorldId,
-  isCommandId,
+  commandIdOf,
   observationProviderId,
   validateClientCommandMessage,
   validateResyncRequest,
@@ -160,11 +160,6 @@ export async function startServer(opts: StartServerOptions): Promise<RunningServ
     } catch (err) {
       app.log.warn({ err }, 'command error WS send failed — skipping this client');
     }
-  };
-  const commandIdOf = (value: unknown): CommandId | undefined => {
-    if (typeof value !== 'object' || value === null) return undefined;
-    const commandId = (value as { commandId?: unknown }).commandId;
-    return isCommandId(commandId) ? commandId : undefined;
   };
 
   app.get('/command/status', async () => ({

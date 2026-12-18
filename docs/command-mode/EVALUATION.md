@@ -247,7 +247,7 @@ No real provider adapter, metered run or network call was added; demo runs use t
 - `npm test`: exit 0, 100 files / 646 tests passed (server 63 files / 413 tests; client 37 files / 233
   tests). New tests: 3 files / 32 tests.
 - Root `npm run build`: exit 0. Server workspace `tsc` still fails only on the pre-existing `TS7006` at
-  `packages/server/src/server.ts:311` (line moved by added server wiring; not introduced here).
+  `packages/server/src/server.ts:306` (line moved by added server wiring; not introduced here).
 - New command-core tests were run ten times in a row with no retries and mutation-checked against deliberately
   broken gateway/validator behavior; logs are kept in the task evidence folder.
 
@@ -265,9 +265,11 @@ watchers, pending-question/permission flows, loopback-only binding and session-t
   summary chips and portrait highlights show for every selected unit, Clear selection/Escape/empty-terrain
   clicks clear them, and selection never mutates hero execution snapshots. Left drag draws a DOM selection
   box and selects units across wheel/button zoom and middle/right camera pan, including multiple heroes in
-  one box; box drags suppress building taps. Shift-click and shift-box both extend the ordered
-  `selectedSessionIds` list with the first id as primary. Touch taps select while touch drags pan the
-  camera; arrow keys pan the camera as a trackpad alternative to middle/right drag.
+  one box; pointer-id suppression keeps box drags and unit clicks from being overridden by building taps.
+  Shift-click and shift-box both extend the ordered `selectedSessionIds` list with the first id as
+  primary. Touch taps select while touch drags pan the camera; arrow keys resolve to a pan shortcut in
+  `resolveShortcut` and move the camera via `GameView.panBy` as a trackpad alternative to middle/right
+  drag.
 - Ctrl+1–9 assigns the current selection to control groups, 1–9 recalls them, and editable fields
   (`input`, `textarea`, `select`, `contenteditable`, textbox/combobox roles) and focus inside a
   `[role=dialog]` ignore game shortcuts and keep default browser handling; Ctrl+1–9, 1–9 and Escape
@@ -282,7 +284,9 @@ watchers, pending-question/permission flows, loopback-only binding and session-t
   rejected rows via the provider descriptor before a task exists), cancels queued/running
   runs, retries failed/cancelled tasks as a new run on the same task with a new run id, deduplicates fast
   duplicate clicks/pending identical assigns, and keeps one task/run across offline pending resend and
-  reconnect resync. A restarted server is a new world: its snapshot drops stale tasks/history and an
+  reconnect resync. Client submissions carry a discriminated status (`pending`, receipt/resync
+  `acknowledged`, receipt/world-reset/wire-error `rejected`), and the shared wire parser validates command
+  events once. A restarted server is a new world: its snapshot drops stale tasks/history and an
   old-world `worldId` cannot resume a delta.
 - Demo-only server CLI flags `--command-ms <ms>` and `--fail-first-task` configure simulated duration and
   deterministic attempt-1 failure; no real provider adapter is registered.
@@ -333,7 +337,7 @@ watchers, pending-question/permission flows, loopback-only binding and session-t
   100 agents 14.24 FPS / 133.3 ms / 127 ms; 500 agents 11.3 FPS / 133.4 ms / lag p95 1466 ms with 4423
   backlog; peak server RSS 96.2 / 142.4 / 355.2 MB. The same absolute targets remain missed.
 - Root `npm run build`: exit 0 (client typecheck + Vite 848 modules, esbuild server bundle). The server
-  workspace `tsc` still fails only on the pre-existing `TS7006` at `packages/server/src/server.ts:311`;
+  workspace `tsc` still fails only on the pre-existing `TS7006` at `packages/server/src/server.ts:306`;
   `evidence/server-typecheck.log`.
 - Full unit log `evidence/unit-tests.log`; full E2E log `evidence/full-e2e.log`; repeat logs
   `evidence/unit-repeats-10x.log`, `evidence/rts-e2e-repeats-10x.log`, `evidence/visual-repeats-10x.log`.

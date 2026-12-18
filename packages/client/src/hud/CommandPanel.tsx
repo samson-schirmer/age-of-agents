@@ -2,9 +2,9 @@ import { useMemo, useState, type FormEvent } from 'react';
 import { isSimulatedExecution } from '@agent-citadel/shared';
 import { useWorld } from '../store';
 import { useCommand } from '../command-store';
-import { assignTaskToSelection, taskCommand, type TaskCommandKind } from '../command/command-client';
+import { assignTaskToSelection, taskCommand } from '../command/command-client';
 import { buildTaskViews, type TaskPhase, type TaskView } from '../command/task-view';
-import { describeAgentCapability, isActionable, type CapabilityCategory } from '../command/capabilities';
+import { describeAgentCapability, isActionable, type CapabilityCategory, type TaskCommandKind } from '../command/capabilities';
 import { useUi, type UiStrings } from '../i18n';
 import { clip } from '../util';
 
@@ -42,18 +42,6 @@ const TASK_ACTION_TEST_ID: Record<TaskCommandKind, string> = {
   'cancel-task': 'cancel-button',
   'retry-task': 'retry-button',
 };
-
-function capabilityLabel(category: CapabilityCategory, t: UiStrings): string {
-  return CAPABILITY_LABEL[category](t);
-}
-
-function capabilityHint(category: CapabilityCategory, t: UiStrings): string {
-  return CAPABILITY_HINT[category](t);
-}
-
-function phaseLabel(phase: TaskPhase, t: UiStrings): string {
-  return PHASE_LABEL[phase](t);
-}
 
 /** Contextual command panel for the current selection (hidden when nothing is selected). */
 export function CommandPanel() {
@@ -154,12 +142,13 @@ export function CommandPanel() {
             className={`command-cap command-cap--${category}`}
             data-testid="capability-badge"
             data-capability={category}
-            title={capabilityHint(category, t)}
+            title={CAPABILITY_HINT[category](t)}
           >
-            {capabilityLabel(category, t)}
+            {CAPABILITY_LABEL[category](t)}
           </span>
         ))}
-        {capabilities.some((cap) => Object.values(cap.actionState).includes('unsupported')) && (
+        {!categories.includes('unsupported') &&
+          capabilities.some((cap) => Object.values(cap.actionState).includes('unsupported')) && (
           <span
             className="command-cap command-cap--unsupported"
             data-testid="unsupported-capability"
@@ -227,13 +216,10 @@ export function CommandPanel() {
 
 function TaskRow({ view, t, connected }: { view: TaskView; t: UiStrings; connected: boolean }) {
   const agentTitle = useWorld((s) => (view.sessionId ? s.heroes[view.sessionId]?.title : undefined)) ?? view.agentId ?? '';
-  const action = view.action;
-  const actionTaskId = view.taskId;
-  const actionable = view.actionable;
-  const actionLabel = action ? TASK_ACTION_LABEL[action](t) : '';
-  const actionTestId = action ? TASK_ACTION_TEST_ID[action] : undefined;
+  const actionLabel = view.action ? TASK_ACTION_LABEL[view.action](t) : '';
+  const actionTestId = view.action ? TASK_ACTION_TEST_ID[view.action] : undefined;
   const runAction = () => {
-    if (action && actionTaskId) taskCommand(action, actionTaskId);
+    if (view.action && view.taskId) taskCommand(view.action, view.taskId);
   };
   return (
     <div
@@ -256,7 +242,7 @@ function TaskRow({ view, t, connected }: { view: TaskView; t: UiStrings; connect
           </span>
         )}
         <span className="command-phase" data-testid="task-phase" data-phase={view.phase}>
-          {phaseLabel(view.phase, t)}
+          {PHASE_LABEL[view.phase](t)}
         </span>
       </div>
       <div className="command-task-meta">
@@ -265,7 +251,7 @@ function TaskRow({ view, t, connected }: { view: TaskView; t: UiStrings; connect
           {t.commandAttempt} {view.attempt}
         </span>
         {view.duplicate && <span data-testid="duplicate-receipt">{t.commandDuplicate}</span>}
-        {view.submission?.transportPending && !connected && (
+        {view.submission?.status.kind === 'pending' && !connected && (
           <span data-testid="waiting-connection">{t.commandWaiting}</span>
         )}
       </div>
@@ -279,7 +265,7 @@ function TaskRow({ view, t, connected }: { view: TaskView; t: UiStrings; connect
             data-reached={step.reached ? 'true' : 'false'}
             data-at={step.at ?? ''}
           >
-            {phaseLabel(step.phase, t)}
+            {PHASE_LABEL[step.phase](t)}
           </li>
         ))}
       </ol>
@@ -298,18 +284,18 @@ function TaskRow({ view, t, connected }: { view: TaskView; t: UiStrings; connect
           )}
         </div>
       )}
-      {action && actionTaskId && (
+      {view.action && view.taskId && (
         <div className="command-task-actions">
           <button
             type="button"
             className="ghost"
             data-testid={actionTestId}
             data-capability={view.actionCapability}
-            disabled={!actionable}
-            title={actionable ? actionLabel : t.commandHintUnsupported}
+            disabled={!view.actionable}
+            title={view.actionable ? actionLabel : t.commandHintUnsupported}
             onClick={runAction}
           >
-            {actionable ? actionLabel : t.commandCapabilityUnsupported}
+            {view.actionable ? actionLabel : t.commandCapabilityUnsupported}
           </button>
         </div>
       )}

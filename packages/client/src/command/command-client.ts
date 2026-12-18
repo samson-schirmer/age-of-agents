@@ -4,11 +4,8 @@ import {
   COMMAND_SCHEMA_VERSION,
   asAgentId,
   asCommandId,
-  canRetryTask,
-  isTerminalTaskState,
   type ClientCommandMessage,
   type ClientCommandSubscribeMessage,
-  type CommandBodyV1,
   type CommandEnvelopeV1,
   type CommandErrorMessage,
   type CommandEventMessage,
@@ -24,12 +21,23 @@ import {
   useCommand,
   type SubmissionRecord,
 } from '../command-store';
-import { commandActionState, describeAgentCapability, isActionable } from './capabilities';
+import {
+  TASK_COMMAND_SPECS,
+  commandActionState,
+  describeAgentCapability,
+  isActionable,
+  type TaskCommandKind,
+} from './capabilities';
 
 type TransportSend = (message: ClientCommandMessage | ClientCommandSubscribeMessage) => void;
 
 let transport: TransportSend | undefined;
-/** Duplicate-click guard: identical assignment to the same unit within this window reuses one command. */
+/**
+ * Duplicate-click guard for rapid double submits: within this window an
+ * identical assignment reuses its command id even if the first command's
+ * receipt already landed; pendingOutbox lookup covers slower in-flight commands
+ * across disconnected or delayed connections.
+ */
 const ASSIGN_DEBOUNCE_MS = 300;
 const recentAssign = new Map<string, { at: number; commandId: CommandId }>();
 
@@ -64,6 +72,15 @@ function sendCommand(envelope: CommandEnvelopeV1): void {
 function dispatch(submission: SubmissionRecord): void {
   useCommand.getState().enqueueSubmission(submission);
   sendCommand(submission.envelope);
+}
+
+/** One pending-submission lookup shared by assignment dedupe and task action dedupe. */
+export function findPendingSubmission(
+  predicate: (submission: SubmissionRecord) => boolean,
+): SubmissionRecord | undefined {
+  return Object.values(useCommand.getState().submissions).find(
+    (submission) => submission.status.kind === 'pending' && predicate(submission),
+  );
 }
 
 /** Called from ws.ts when the world socket opens: subscribe and await resync before resending. */
@@ -137,8 +154,7 @@ export function assignTaskToSelection(rawPrompt: string): AssignResult {
       result.commandIds.push(recent.commandId);
       continue;
     }
-    const pendingSame = Object.values(command.submissions).find((sub) => {
-      if (!sub.transportPending) return false;
+    const pendingSame = findPendingSubmission((sub) => {
       const pendingCommand = sub.envelope.command;
       return (
         pendingCommand.kind === 'assign-task' &&
@@ -161,7 +177,7 @@ export function assignTaskToSelection(rawPrompt: string): AssignResult {
       envelope,
       sessionId,
       createdAt: now,
-      transportPending: true,
+      status: { kind: 'pending' },
     });
     result.commandIds.push(commandId);
   }
@@ -169,43 +185,10 @@ export function assignTaskToSelection(rawPrompt: string): AssignResult {
 }
 
 function activePending(kind: TaskCommandKind, taskId: TaskId): SubmissionRecord | undefined {
-  return Object.values(useCommand.getState().submissions).find(
-    (sub) =>
-      sub.transportPending && submissionKind(sub) === kind && submissionTaskId(sub) === taskId,
+  return findPendingSubmission(
+    (sub) => submissionKind(sub) === kind && submissionTaskId(sub) === taskId,
   );
 }
-
-export const TASK_COMMAND_KINDS = ['cancel-task', 'retry-task'] as const;
-export type TaskCommandKind = (typeof TASK_COMMAND_KINDS)[number];
-
-export function taskActionFor(task: TaskSnapshot): TaskCommandKind | undefined {
-  return TASK_COMMAND_KINDS.find((kind) => TASK_COMMAND_SPECS[kind].allowed(task));
-}
-
-interface TaskCommandSpec {
-  allowed(task: TaskSnapshot): boolean;
-  body(task: TaskSnapshot): CommandBodyV1;
-}
-
-const TASK_COMMAND_SPECS: Record<TaskCommandKind, TaskCommandSpec> = {
-  'cancel-task': {
-    allowed: (task) => !isTerminalTaskState(task.state),
-    body: (task) => ({
-      kind: 'cancel-task',
-      taskId: task.taskId,
-      runId: task.runId,
-      reason: 'cancelled from command panel',
-    }),
-  },
-  'retry-task': {
-    allowed: (task) => canRetryTask(task.state),
-    body: (task) => ({
-      kind: 'retry-task',
-      taskId: task.taskId,
-      reason: 'retried from command panel',
-    }),
-  },
-};
 
 export function taskCommand(kind: TaskCommandKind, taskId: TaskId): CommandId | undefined {
   const state = useCommand.getState();
@@ -221,7 +204,7 @@ export function taskCommand(kind: TaskCommandKind, taskId: TaskId): CommandId | 
     envelope,
     sessionId: state.agents[task.agentId]?.observedSessionId,
     createdAt: Date.now(),
-    transportPending: true,
+    status: { kind: 'pending' },
   });
   return envelope.commandId;
 }

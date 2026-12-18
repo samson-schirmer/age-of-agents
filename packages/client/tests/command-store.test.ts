@@ -9,6 +9,7 @@ import {
   asWorldId,
   createDemoProviderDescriptor,
   createObservationProviderDescriptor,
+  parseCommandSocketMessage,
   type AgentIdentity,
   type CommandEnvelopeV1,
   type CommandEventV1,
@@ -25,7 +26,6 @@ import {
   taskCommand,
 } from '../src/command/command-client';
 import { buildTaskViews } from '../src/command/task-view';
-import { parseCommandSocketMessage } from '../src/ws';
 import { useWorld } from '../src/store';
 
 const WORLD = asWorldId('world-test');
@@ -230,7 +230,10 @@ describe('command submission lifecycle from server events', () => {
     expect(views[0].phase).toBe('acknowledged');
     expect(views[0].execution).toBe('simulated');
     expect(views[0].steps.find((step) => step.phase === 'acknowledged')?.reached).toBe(true);
-    expect(useCommand.getState().submissions[commandId].receipt?.accepted).toBe(true);
+    expect(useCommand.getState().submissions[commandId].status).toMatchObject({
+      kind: 'acknowledged',
+      via: 'receipt',
+    });
 
     const queuedTask = makeTask('queued', commandId);
     handleCommandSocketMessage({ type: 'command-event', event: taskEvent(queuedTask, 3, 3) });
@@ -288,9 +291,12 @@ describe('command submission lifecycle from server events', () => {
     const views = buildTaskViews([SESSION], useCommand.getState());
     expect(views[0].phase).toBe('rejected');
     expect(views[0].execution).toBe('simulated');
-    expect(views[0].submission?.rejectionCode).toBe('capability-unsupported');
+    expect(views[0].receipt?.code).toBe('capability-unsupported');
     expect(views[0].steps.find((step) => step.phase === 'rejected')?.reached).toBe(true);
-    expect(useCommand.getState().submissions[commandId].transportPending).toBe(false);
+    expect(useCommand.getState().submissions[commandId].status).toMatchObject({
+      kind: 'rejected',
+      source: 'receipt',
+    });
     expect(sentCommands(sent)).toHaveLength(1);
   });
 
@@ -305,9 +311,11 @@ describe('command submission lifecycle from server events', () => {
       commandId,
     });
     const submission = useCommand.getState().submissions[commandId];
-    expect(submission.transportPending).toBe(false);
-    expect(submission.rejectionCode).toBe('provider-error');
-    expect(submission.rejectedReason).toBe('command.v: unsupported schema');
+    expect(submission.status).toEqual({
+      kind: 'rejected',
+      source: 'wire-error',
+      reason: 'command.v: unsupported schema',
+    });
 
     const reconnectMessages: unknown[] = [];
     handleSocketOpen((message) => reconnectMessages.push(message));
@@ -360,7 +368,10 @@ describe('reconnect reconciliation and duplicate protection', () => {
     expect(views).toHaveLength(1);
     expect(views[0].duplicate).toBe(true);
     expect(Object.keys(useCommand.getState().tasks)).toEqual([TASK]);
-    expect(useCommand.getState().submissions[commandId].transportPending).toBe(false);
+    expect(useCommand.getState().submissions[commandId].status).toMatchObject({
+      kind: 'acknowledged',
+      via: 'receipt',
+    });
   });
 
   it('does not resend a command already present in a resync snapshot', () => {
@@ -380,7 +391,7 @@ describe('reconnect reconciliation and duplicate protection', () => {
     expect(reconnectMessages.filter((msg) => (msg as { type?: string }).type === 'command')).toHaveLength(0);
     const view = buildTaskViews([SESSION], useCommand.getState())[0];
     expect(view.phase).toBe('running');
-    expect(view.submission?.reconciledFromResync).toBe(true);
+    expect(view.submission?.status).toEqual({ kind: 'acknowledged', via: 'resync' });
     expect(view.steps.find((step) => step.phase === 'acknowledged')?.reached).toBe(true);
     expect(sentCommands(sent)).toHaveLength(1);
   });
@@ -398,8 +409,8 @@ describe('reconnect reconciliation and duplicate protection', () => {
     });
     expect(reconnectMessages.filter((msg) => (msg as { type?: string }).type === 'command')).toHaveLength(0);
     const submission = useCommand.getState().submissions[commandId];
-    expect(submission.transportPending).toBe(false);
-    expect(submission.rejectedReason).toMatch(/Server restarted/);
+    expect(submission.status).toMatchObject({ kind: 'rejected', source: 'world-reset' });
+    expect(submission.status.kind === 'rejected' && submission.status.source === 'world-reset' ? submission.status.reason : '').toMatch(/Server restarted/);
     const views = buildTaskViews([SESSION], useCommand.getState());
     expect(views[0].phase).toBe('rejected');
   });

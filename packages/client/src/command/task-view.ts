@@ -10,13 +10,19 @@ import {
   submissionCommandId,
   submissionKind,
   submissionPrompt,
+  submissionReceipt,
   submissionTaskId,
   taskReferencesCommand,
   type CommandStateData,
   type SubmissionRecord,
 } from '../command-store';
-import { commandActionState, isActionable, type CapabilityCategory } from './capabilities';
-import { taskActionFor, type TaskCommandKind } from './command-client';
+import {
+  commandActionState,
+  isActionable,
+  taskActionFor,
+  type CapabilityCategory,
+  type TaskCommandKind,
+} from './capabilities';
 
 export type TaskPhase =
   | 'pending'
@@ -71,11 +77,9 @@ function taskForSubmission(submission: SubmissionRecord, data: TaskViewData): Ta
 
 function phaseFor(submission: SubmissionRecord | undefined, task: TaskSnapshot | undefined): TaskPhase {
   if (task) return task.state;
-  if (submission) {
-    if (submission.rejectionCode || (submission.receipt && !submission.receipt.accepted)) return 'rejected';
-    if (submission.receipt?.accepted || submission.reconciledFromResync) return 'acknowledged';
-    return 'pending';
-  }
+  if (!submission) return 'pending';
+  if (submission.status.kind === 'acknowledged') return 'acknowledged';
+  if (submission.status.kind === 'rejected') return 'rejected';
   return 'pending';
 }
 
@@ -88,10 +92,9 @@ function buildSteps(
   task: TaskSnapshot | undefined,
   phase: TaskPhase,
 ): PhaseStep[] {
-  const receiverAt = submission?.receipt?.at ?? task?.createdAt;
-  const acknowledged = Boolean(
-    submission?.receipt?.accepted || task || submission?.reconciledFromResync,
-  );
+  const receipt = submission ? submissionReceipt(submission) : undefined;
+  const receiverAt = receipt?.at ?? task?.createdAt;
+  const acknowledged = Boolean(submission?.status.kind === 'acknowledged' || task);
   const queuedAt = task ? phaseTime(task, 'queued') ?? (task.state === 'queued' ? task.createdAt : undefined) : undefined;
   const runningAt = task ? phaseTime(task, 'running') : undefined;
   const steps: PhaseStep[] = [
@@ -121,7 +124,7 @@ function buildSteps(
     steps.push({ phase: terminal, reached: true, at: task ? phaseTime(task, terminal) : undefined });
   }
   if (phase === 'rejected') {
-    steps.push({ phase: 'rejected', reached: true, at: submission?.receipt?.at });
+    steps.push({ phase: 'rejected', reached: true, at: receipt?.at });
   }
   return steps;
 }
@@ -141,6 +144,7 @@ function toView(
   const phase = phaseFor(submission, task);
   const action = task ? taskActionFor(task) : undefined;
   const actionCapability = action ? commandActionState(providerId, data.providers, action) : 'unsupported';
+  const receipt = submission ? submissionReceipt(submission) : undefined;
   return {
     key,
     commandId: commandId ?? task?.createdByCommandId,
@@ -156,8 +160,8 @@ function toView(
     execution: task?.execution ?? (providerId ? data.providers[providerId]?.execution : undefined),
     providerId,
     attempt: task?.attempt ?? 1,
-    duplicate: submission?.receipt?.duplicate === true,
-    receipt: submission?.receipt,
+    duplicate: receipt?.duplicate === true,
+    receipt,
     failure: task?.failure,
     cancelReason: task?.cancelReason,
     summary: task?.summary,

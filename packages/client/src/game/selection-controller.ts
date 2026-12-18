@@ -43,7 +43,7 @@ interface DragState {
 export class SelectionController {
   private readonly boxEl: HTMLDivElement;
   private drag: DragState | undefined;
-  private suppressUntil = 0;
+  private suppressedPointerId: number | undefined;
   private disposed = false;
 
   constructor(private readonly opts: SelectionControllerOptions) {
@@ -69,9 +69,11 @@ export class SelectionController {
     window.addEventListener('pointercancel', this.onCancel, true);
   }
 
-  /** True right after a box drag, so a building tap on release does not override the box. */
-  shouldSuppressClick(): boolean {
-    return performance.now() < this.suppressUntil;
+  /** True for the pointer that just finished a box drag, so its building tap does not override the box. */
+  shouldSuppressClick(pointerId: number): boolean {
+    if (this.suppressedPointerId !== pointerId) return false;
+    this.suppressedPointerId = undefined;
+    return true;
   }
 
   destroy(): void {
@@ -98,6 +100,7 @@ export class SelectionController {
 
   private readonly onDown = (event: PointerEvent): void => {
     if (event.button !== 0) return;
+    this.suppressedPointerId = undefined;
     this.drag = {
       pointerId: event.pointerId,
       pointerType: event.pointerType,
@@ -127,7 +130,7 @@ export class SelectionController {
     if (drag.dragging) {
       // Touch drags pan the camera; only a tap selects on touch.
       if (drag.pointerType !== 'touch') {
-        this.suppressUntil = performance.now() + 120;
+        this.suppressedPointerId = drag.pointerId;
         this.commitBoxSelection(drag);
       }
       return;
@@ -162,6 +165,8 @@ export class SelectionController {
     );
     const hit = nearestUnit(visible, drag.current, this.opts.hitRadius());
     if (hit) {
+      // A unit can stand over a building; its click must not fall through to the building tap.
+      this.suppressedPointerId = drag.pointerId;
       if (drag.shift) state.toggleSelect(hit.id);
       else state.select(hit.id);
       return;

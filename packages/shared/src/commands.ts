@@ -749,6 +749,38 @@ export interface CommandEventMessage {
   event: CommandEventV1;
 }
 
+/** Reads the command id from an unvalidated envelope candidate without casting it. */
+export function commandIdOf(value: unknown): CommandId | undefined {
+  if (!isRecord(value)) return undefined;
+  return isCommandId(value.commandId) ? value.commandId : undefined;
+}
+
+/** Validates one wire command message once; malformed events become typed error messages. */
+export function parseCommandSocketMessage(
+  raw: Record<string, unknown>,
+): CommandEventMessage | CommandErrorMessage | undefined {
+  if (raw.type === COMMAND_EVENT_MESSAGE_TYPE) {
+    const checked = validateCommandEvent(raw.event);
+    if (checked.ok) return { type: COMMAND_EVENT_MESSAGE_TYPE, event: checked.value };
+    return {
+      type: COMMAND_ERROR_MESSAGE_TYPE,
+      errors: [`Invalid command event: ${checked.errors[0] ?? 'rejected'}`],
+    };
+  }
+  if (raw.type === COMMAND_ERROR_MESSAGE_TYPE) {
+    const errors =
+      Array.isArray(raw.errors) && raw.errors.every((item): item is string => typeof item === 'string')
+        ? raw.errors
+        : ['Invalid command message'];
+    return {
+      type: COMMAND_ERROR_MESSAGE_TYPE,
+      errors,
+      ...(typeof raw.commandId === 'string' ? { commandId: raw.commandId } : {}),
+    };
+  }
+  return undefined;
+}
+
 export interface CommandErrorMessage {
   type: typeof COMMAND_ERROR_MESSAGE_TYPE;
   errors: string[];

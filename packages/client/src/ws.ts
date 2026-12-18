@@ -1,10 +1,6 @@
 import {
-  COMMAND_ERROR_MESSAGE_TYPE,
-  COMMAND_EVENT_MESSAGE_TYPE,
   WS_PATH,
-  validateCommandEvent,
-  type CommandErrorMessage,
-  type CommandEventMessage,
+  parseCommandSocketMessage,
   type GameEvent,
   type QuestionAnswer,
 } from '@agent-citadel/shared';
@@ -17,29 +13,6 @@ let current: WebSocket | undefined;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-/** Narrows the shared command wire messages; malformed payloads become typed errors. */
-export function parseCommandSocketMessage(raw: Record<string, unknown>): CommandEventMessage | CommandErrorMessage | undefined {
-  if (raw.type === COMMAND_EVENT_MESSAGE_TYPE) {
-    const checked = validateCommandEvent(raw.event);
-    if (checked.ok) return { type: COMMAND_EVENT_MESSAGE_TYPE, event: checked.value };
-    return {
-      type: COMMAND_ERROR_MESSAGE_TYPE,
-      errors: [`Invalid command event: ${checked.errors[0] ?? 'rejected'}`],
-    };
-  }
-  if (raw.type === COMMAND_ERROR_MESSAGE_TYPE) {
-    const errors = Array.isArray(raw.errors) && raw.errors.every((item): item is string => typeof item === 'string')
-      ? raw.errors
-      : ['Invalid command message'];
-    return {
-      type: COMMAND_ERROR_MESSAGE_TYPE,
-      errors,
-      ...(typeof raw.commandId === 'string' ? { commandId: raw.commandId } : {}),
-    };
-  }
-  return undefined;
 }
 
 /** WS connection with auto-reconnect; the snapshot on each connection overwrites state. */
