@@ -28,8 +28,18 @@ import {
 type TransportSend = (message: ClientCommandMessage | ClientCommandSubscribeMessage) => void;
 
 let transport: TransportSend | undefined;
+function fallbackCommandUuid(): string {
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
 export function newCommandId(): CommandId {
-  return asCommandId(`cmd-${globalThis.crypto.randomUUID()}`);
+  let uuid: string | undefined;
+  try {
+    if (typeof globalThis.crypto?.randomUUID === 'function') uuid = globalThis.crypto.randomUUID();
+  } catch {
+    /* insecure origins or restricted Web Crypto fall through to the local id */
+  }
+  return asCommandId(`cmd-${uuid ?? fallbackCommandUuid()}`);
 }
 
 function buildEnvelope(commandId: CommandId, command: CommandEnvelopeV1['command']): CommandEnvelopeV1 {

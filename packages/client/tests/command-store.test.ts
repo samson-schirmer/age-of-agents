@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   COMMAND_SCHEMA_VERSION,
   DEMO_PROVIDER_ID,
@@ -22,6 +22,7 @@ import {
   handleCommandSocketMessage,
   handleSocketClose,
   handleSocketOpen,
+  newCommandId,
   resetCommandTransport,
   taskCommand,
 } from '../src/command/command-client';
@@ -435,6 +436,16 @@ describe('reconnect reconciliation and duplicate protection', () => {
     if (parsed) handleCommandSocketMessage(parsed);
     expect(useCommand.getState().errors).toHaveLength(1);
     expect(useCommand.getState().errors[0].errors[0]).toMatch(/Invalid command event/);
+  });
+
+  it('falls back to a valid command id when Web Crypto randomUUID is unavailable', () => {
+    vi.stubGlobal('crypto', {});
+    try {
+      expect(newCommandId()).toMatch(/^cmd-[a-z0-9][a-z0-9-]{1,63}$/);
+      expect(newCommandId()).toMatch(/^cmd-[a-z0-9][a-z0-9-]{1,63}$/);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('parses wire messages from unknown input and keeps a valid command id on errors', () => {
