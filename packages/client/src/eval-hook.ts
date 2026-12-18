@@ -2,8 +2,8 @@ import { getClientSimMetrics, resetSimMetrics, type ClientSimMetrics } from './s
 import { primarySessionId, useWorld } from './store';
 import { useSettings } from './settings';
 import { getGameView } from './game/view';
-import type { AgentIdentity, CommandId, CommandKind, CommandStateSnapshot, ProviderDescriptor, SimulationInfo, TaskId, TaskSnapshot } from '@agent-citadel/shared';
-import { submissionAgentId, submissionPrompt, submissionTaskId, useCommand } from './command-store';
+import type { AgentIdentity, CommandStateSnapshot, ProviderDescriptor, SimulationInfo, TaskSnapshot } from '@agent-citadel/shared';
+import { useCommand } from './command-store';
 import type { CommandErrorRecord, SubmissionRecord } from './command-store';
 import { forceReconnect } from './ws';
 
@@ -38,16 +38,6 @@ export interface SelectionDiagnostics {
   controlGroups: Record<string, string[]>;
 }
 
-export interface SubmissionDiagnostic extends SubmissionRecord {
-  transportPending: boolean;
-  commandId: CommandId;
-  kind: CommandKind;
-  prompt?: string;
-  agentId?: string;
-  taskId?: TaskId;
-  issuedAt: string;
-}
-
 export interface CommandDiagnostics {
   connected: boolean;
   worldId?: string;
@@ -56,7 +46,7 @@ export interface CommandDiagnostics {
   agents: AgentIdentity[];
   providers: ProviderDescriptor[];
   tasks: TaskSnapshot[];
-  submissions: SubmissionDiagnostic[];
+  submissions: SubmissionRecord[];
   errors: CommandErrorRecord[];
   queue?: CommandStateSnapshot['queue'];
 }
@@ -135,16 +125,7 @@ export function installEvalHook(): void {
         agents: Object.values(command.agents),
         providers: Object.values(command.providers),
         tasks: Object.values(command.tasks),
-        submissions: Object.values(command.submissions).map((submission) => ({
-          ...submission,
-          transportPending: submission.status.kind === 'pending',
-          commandId: submission.envelope.commandId,
-          kind: submission.envelope.command.kind,
-          prompt: submissionPrompt(submission),
-          agentId: submissionAgentId(submission),
-          taskId: submissionTaskId(submission),
-          issuedAt: submission.envelope.issuedAt,
-        })),
+        submissions: Object.values(command.submissions),
         errors: [...command.errors],
         queue: command.queue,
       };

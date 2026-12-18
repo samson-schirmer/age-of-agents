@@ -64,10 +64,6 @@ export class Unit {
   ) {
     this.gx = start.gx;
     this.gy = start.gy;
-    // Unit selection is resolved by SelectionController; this visual container
-    // must not swallow building clicks in Pixi hit tests.
-    this.container.eventMode = 'none';
-
     if (sheet) {
       // Real PixelLab sprite wrapped in Container so mirroring/dimming mechanics
       // (scale.x / alpha on this.body) keep working. update() chooses animation track.

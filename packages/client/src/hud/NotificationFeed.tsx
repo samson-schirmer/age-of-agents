@@ -9,7 +9,7 @@ const FADE_MS = 400;
 
 function NotifCard({ n }: { n: Notification }) {
   const dismiss = useWorld((s) => s.dismissNotification);
-  const select = useWorld((s) => s.select);
+  const setSelection = useWorld((s) => s.setSelection);
   const t = useUi();
   const [leaving, setLeaving] = useState(false);
   const [paused, setPaused] = useState(false);
@@ -48,7 +48,7 @@ function NotifCard({ n }: { n: Notification }) {
   const clickable = Boolean(n.sessionId);
   const jump = () => {
     if (!n.sessionId) return;
-    select(n.sessionId);
+    setSelection([n.sessionId]);
     dismiss(n.id);
   };
 

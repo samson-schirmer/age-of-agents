@@ -149,16 +149,18 @@ remains a distinct descriptor mode; no real provider or metered call is register
 Selection is a canvas-left-button interaction managed by a DOM overlay controller and plain window
 pointer listeners; pixi-viewport keeps middle/right drag and wheel camera control. The DOM
 selection box is testable without stopping render ticker dependencies, and the controller is the only
-owner of the left-click decision: `commitClick` resolves unit, then building via Pixi `rootBoundary`
-hit-testing, then terrain in one store write, with no building tap handler or click suppression, while
-left-drag no longer pans the camera. Simulated command runs
+owner of the left-click decision: `commitClick` resolves unit, then building via GameView's geometric
+screen-bounds hit test over building containers, then terrain in one store write, with no building tap
+handler, click suppression or eventMode opt-outs, while left-drag no longer pans the camera. Simulated command runs
 use a client ledger without fabricated terminal states: local rows are pending until server receipts/task
 events arrive, pending identical assignments reuse one commandId (single lookup, no click timer), and
 unsupported/observed units are skipped instead of sending copies. Reconnect resumes with
 `sinceRevision` + `worldId` only when the server world matches (a restart yields a full snapshot and
 drops stale tasks; unacknowledged submissions are not auto-retried into a new world). Capability labels
 are derived from provider descriptors (`real` managed, `simulated` demo-only, `observed`, otherwise
-unsupported) rather than hard-coded UI state. Demo-only CLI flags `--command-ms` and `--fail-first-task`
-provide deterministic timing/failure for tests without adding a real provider. The `window.__aoaEval`
+unsupported) rather than hard-coded UI state, and one `planAssignment` decides panel enablement and
+dispatch. Selection writes go through one `setSelection(ids)` API. Demo-only CLI flags `--command-ms`
+and `--fail-first-task` require `--demo` and provide deterministic timing/failure for tests without adding
+a real provider. The `window.__aoaEval`
 diagnostics hook (including prompt-bearing submissions and forced reconnect) is installed only with the
 explicit `?eval=1` or `?eval=frozen` test query, never in normal app sessions.

@@ -124,7 +124,7 @@ export function installGlobalShortcuts(): () => void {
     const hasSelection = world.selectedSessionIds.length > 0 || world.selectedBuildingId !== undefined;
     if (!hasSelection) return;
     event.preventDefault();
-    world.clearSelection();
+    world.setSelection([]);
   };
   window.addEventListener('keydown', onKeyDown);
   return () => window.removeEventListener('keydown', onKeyDown);

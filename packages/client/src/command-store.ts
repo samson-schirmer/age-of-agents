@@ -12,12 +12,15 @@ import {
   type WorldId,
 } from '@agent-citadel/shared';
 
+interface SubmissionStatusBase {
+  /** Receipt when the server answered this command, for acknowledged or rejected outcomes. */
+  receipt?: CommandReceipt;
+}
+
 export type SubmissionStatus =
-  | { kind: 'pending' }
-  | { kind: 'acknowledged'; via: 'receipt'; receipt: CommandReceipt }
-  | { kind: 'acknowledged'; via: 'resync' }
-  | { kind: 'rejected'; via: 'receipt'; receipt: CommandReceipt }
-  | { kind: 'rejected'; via: 'world-reset' | 'wire-error'; reason: string };
+  | (SubmissionStatusBase & { kind: 'pending' })
+  | (SubmissionStatusBase & { kind: 'acknowledged'; via: 'receipt' | 'resync' })
+  | (SubmissionStatusBase & { kind: 'rejected'; via: 'receipt' | 'world-reset' | 'wire-error'; reason?: string });
 
 export interface SubmissionRecord {
   /** Exact envelope reused when reconnecting, so idempotency keeps one task/run. */
@@ -46,7 +49,7 @@ export function submissionTaskId(submission: SubmissionRecord): TaskId | undefin
 export interface CommandErrorRecord {
   at: number;
   errors: string[];
-  commandId?: string;
+  commandId?: CommandId;
 }
 
 export const MAX_COMMAND_ERRORS = 6;
@@ -105,7 +108,7 @@ function withSubmission(
 export function addCommandError(
   data: CommandStateData,
   errors: string[],
-  commandId?: string,
+  commandId?: CommandId,
 ): CommandStateData {
   const next: CommandErrorRecord = {
     at: Date.now(),
@@ -233,7 +236,7 @@ interface CommandStore extends CommandStateData {
   setConnected(connected: boolean): void;
   enqueueSubmission(submission: SubmissionRecord): void;
   applyEvent(event: CommandEventV1): void;
-  applyError(errors: string[], commandId?: string): void;
+  applyError(errors: string[], commandId?: CommandId): void;
   reset(): void;
 }
 

@@ -220,15 +220,25 @@ describe('command submission lifecycle from server events', () => {
 
     let views = buildTaskViews([SESSION], useCommand.getState());
     expect(views).toHaveLength(1);
+    expect(Object.keys(views[0]).sort()).toEqual([
+      'action',
+      'actionable',
+      'key',
+      'phase',
+      'sessionId',
+      'steps',
+      'submission',
+      'task',
+    ]);
     expect(views[0].phase).toBe('pending');
-    expect(views[0].execution).toBe('simulated');
+    expect(views[0].task).toBeUndefined();
     expect(views[0].steps.find((step) => step.phase === 'pending')?.reached).toBe(true);
     expect(views[0].steps.find((step) => step.phase === 'acknowledged')?.reached).toBe(false);
 
     handleCommandSocketMessage({ type: 'command-event', event: receiptEvent(commandId) });
     views = buildTaskViews([SESSION], useCommand.getState());
     expect(views[0].phase).toBe('acknowledged');
-    expect(views[0].execution).toBe('simulated');
+    expect(views[0].task).toBeUndefined();
     expect(views[0].steps.find((step) => step.phase === 'acknowledged')?.reached).toBe(true);
     expect(useCommand.getState().submissions[commandId].status).toMatchObject({
       kind: 'acknowledged',
@@ -239,8 +249,8 @@ describe('command submission lifecycle from server events', () => {
     handleCommandSocketMessage({ type: 'command-event', event: taskEvent(queuedTask, 3, 3) });
     views = buildTaskViews([SESSION], useCommand.getState());
     expect(views[0].phase).toBe('queued');
-    expect(views[0].taskId).toBe(TASK);
-    expect(views[0].runId).toBe(RUN);
+    expect(views[0].task?.taskId).toBe(TASK);
+    expect(views[0].task?.runId).toBe(RUN);
 
     const runningTransitions = [
       ...queuedTask.transitions,
@@ -261,7 +271,7 @@ describe('command submission lifecycle from server events', () => {
     handleCommandSocketMessage({ type: 'command-event', event: taskEvent(completedTask, 5, 5) });
     views = buildTaskViews([SESSION], useCommand.getState());
     expect(views[0].phase).toBe('completed');
-    expect(views[0].summary).toBe('Simulated task completed');
+    expect(views[0].task?.summary).toBe('Simulated task completed');
     expect(views[0].steps.map((step) => step.phase)).toEqual([
       'pending',
       'acknowledged',
@@ -290,8 +300,8 @@ describe('command submission lifecycle from server events', () => {
     });
     const views = buildTaskViews([SESSION], useCommand.getState());
     expect(views[0].phase).toBe('rejected');
-    expect(views[0].execution).toBe('simulated');
-    expect(views[0].receipt?.code).toBe('capability-unsupported');
+    expect(views[0].submission?.status.kind).toBe('rejected');
+    expect(views[0].submission?.status.receipt?.code).toBe('capability-unsupported');
     expect(views[0].steps.find((step) => step.phase === 'rejected')?.reached).toBe(true);
     expect(useCommand.getState().submissions[commandId].status).toMatchObject({
       kind: 'rejected',
@@ -366,7 +376,7 @@ describe('reconnect reconciliation and duplicate protection', () => {
     handleCommandSocketMessage({ type: 'command-event', event: taskEvent(queuedTask, 3, 3) });
     const views = buildTaskViews([SESSION], useCommand.getState());
     expect(views).toHaveLength(1);
-    expect(views[0].duplicate).toBe(true);
+    expect(views[0].submission?.status.receipt?.duplicate).toBe(true);
     expect(Object.keys(useCommand.getState().tasks)).toEqual([TASK]);
     expect(useCommand.getState().submissions[commandId].status).toMatchObject({
       kind: 'acknowledged',
@@ -503,8 +513,8 @@ describe('cancel and retry commands', () => {
     });
     handleCommandSocketMessage({ type: 'command-event', event: taskEvent(retried, 7, 7, retryId!) });
     view = buildTaskViews([SESSION], useCommand.getState())[0];
-    expect(view.attempt).toBe(2);
-    expect(view.runId).toBe(asRunId('run-000002'));
+    expect(view.task?.attempt).toBe(2);
+    expect(view.task?.runId).toBe(asRunId('run-000002'));
     expect(view.phase).toBe('queued');
   });
 

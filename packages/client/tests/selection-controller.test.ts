@@ -139,7 +139,7 @@ describe('SelectionController pointer gestures', () => {
       unsubscribe();
     };
     try {
-      useWorld.getState().select('h1');
+      useWorld.getState().setSelection(['h1']);
       writes.length = 0;
 
       // A unit standing over a building wins without consulting the building hit.
@@ -163,7 +163,7 @@ describe('SelectionController pointer gestures', () => {
       expect(writes).toEqual([{ ids: [], building: undefined }]);
 
       // A box drag ending over a building commits only the box selection.
-      useWorld.getState().select('h1');
+      useWorld.getState().setSelection(['h1']);
       buildingAt = () => 'citadel';
       buildingPoints = [];
       writes.length = 0;

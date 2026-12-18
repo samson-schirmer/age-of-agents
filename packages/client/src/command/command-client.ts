@@ -20,6 +20,8 @@ import {
   commandActionState,
   describeAgentCapability,
   isActionable,
+  planAssignment,
+  type AssignmentSkip,
   type TaskCommandKind,
 } from './capabilities';
 
@@ -98,28 +100,23 @@ export function flushPendingOutbox(): void {
 
 export interface AssignResult {
   commandIds: CommandId[];
-  skipped: { sessionId: string; reason: 'observed' | 'unsupported' }[];
+  skipped: AssignmentSkip[];
 }
 
 /** Assigns one instruction to every selected unit whose provider supports assign-task. */
 export function assignTaskToSelection(rawPrompt: string): AssignResult {
   const prompt = rawPrompt.trim();
-  const result: AssignResult = { commandIds: [], skipped: [] };
-  if (!prompt) return result;
+  if (!prompt) return { commandIds: [], skipped: [] };
   const world = useWorld.getState();
   const command = useCommand.getState();
-  for (const sessionId of world.selectedSessionIds) {
-    const capability = describeAgentCapability(sessionId, command.agents, command.providers);
-    const action = capability.actionState['assign-task'];
-    if (capability.category === 'observed') {
-      result.skipped.push({ sessionId, reason: 'observed' });
-      continue;
-    }
+  const capabilities = world.selectedSessionIds.map((sessionId) =>
+    describeAgentCapability(sessionId, command.agents, command.providers),
+  );
+  const plan = planAssignment(capabilities);
+  const result: AssignResult = { commandIds: [], skipped: [...plan.skipped] };
+  for (const capability of plan.targets) {
     const agentId = capability.agentId;
-    if (!isActionable(action) || agentId === undefined) {
-      result.skipped.push({ sessionId, reason: 'unsupported' });
-      continue;
-    }
+    if (agentId === undefined) continue;
     const pendingSame = findPendingSubmission((sub) => {
       const pendingCommand = sub.envelope.command;
       return (
@@ -140,7 +137,7 @@ export function assignTaskToSelection(rawPrompt: string): AssignResult {
     });
     dispatch({
       envelope,
-      sessionId,
+      sessionId: capability.sessionId,
       createdAt: Date.now(),
       status: { kind: 'pending' },
     });

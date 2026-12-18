@@ -121,7 +121,9 @@ export type CliCommandConfig = Pick<DemoProviderOptions, 'runMs' | 'outcome'>;
 
 /** Demo command-core overrides assembled from CLI flags (undefined keeps server defaults). */
 export function commandConfigFromCli(opts: CliOptions): CliCommandConfig | undefined {
-  if (opts.commandRunMs === undefined && !opts.failFirstTask) return undefined;
+  const configured = opts.commandRunMs !== undefined || Boolean(opts.failFirstTask);
+  if (!configured) return undefined;
+  if (!opts.demo) throw new Error('--command-ms and --fail-first-task require --demo');
   const config: CliCommandConfig = {};
   if (opts.commandRunMs !== undefined) config.runMs = opts.commandRunMs;
   if (opts.failFirstTask) config.outcome = (task) => (task.attempt === 1 ? 'failure' : 'success');

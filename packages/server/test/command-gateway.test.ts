@@ -676,7 +676,7 @@ describe('command gateway: resync snapshots and deltas', () => {
   it('serves a snapshot then contiguous deltas and matches a fresh snapshot', () => {
     const telemetry: CommandTelemetryEvent[] = [];
     const { gateway, scheduler, agentId } = make({ gateway: { telemetry: { emit: (event) => telemetry.push(event) } } });
-    const initial = gateway.resync();
+    const initial = gateway.resync({ kind: 'subscribe' });
     const startRevision = initial.revision;
     expect(initial.kind).toBe('resync-snapshot');
     expect(startRevision).toBe(1);
@@ -686,7 +686,7 @@ describe('command gateway: resync snapshots and deltas', () => {
 
     const assigned = gateway.handleCommand(assignEnvelope('cmd-resync-1', agentId), { authorized: true });
     scheduler.fireNext();
-    const fresh = gateway.resync();
+    const fresh = gateway.resync({ kind: 'subscribe' });
     expect(fresh.kind).toBe('resync-snapshot');
     if (fresh.kind !== 'resync-snapshot') throw new Error('expected snapshot');
     expect(fresh.revision).toBe(startRevision + 4);
@@ -694,7 +694,7 @@ describe('command gateway: resync snapshots and deltas', () => {
     expect(fresh.state.tasks[0].state).toBe('completed');
     expect(fresh.state.queue).toMatchObject({ queued: 0, running: 0 });
 
-    const delta = gateway.resync({ sinceRevision: startRevision });
+    const delta = gateway.resync({ kind: 'subscribe', sinceRevision: startRevision });
     expect(delta.kind).toBe('resync-delta');
     if (delta.kind !== 'resync-delta') throw new Error('expected delta');
     expect(delta.fromRevision).toBe(startRevision);
@@ -713,11 +713,11 @@ describe('command gateway: resync snapshots and deltas', () => {
       .find((event): event is TaskStateEvent => event.kind === 'task-state');
     expect(lastTask?.task).toEqual(fresh.state.tasks[0]);
 
-    const partial = gateway.resync({ sinceRevision: 3 });
+    const partial = gateway.resync({ kind: 'subscribe', sinceRevision: 3 });
     expect(partial.kind).toBe('resync-delta');
     if (partial.kind === 'resync-delta') expect(partial.events.map((event) => event.revision)).toEqual([4, 5]);
 
-    const current = gateway.resync({ sinceRevision: 5 });
+    const current = gateway.resync({ kind: 'subscribe', sinceRevision: 5 });
     expect(current.kind).toBe('resync-delta');
     if (current.kind === 'resync-delta') {
       expect(current.events).toEqual([]);
@@ -735,7 +735,7 @@ describe('command gateway: resync snapshots and deltas', () => {
 
   it('streams agent registrations as versioned deltas for late-joining subscribers', () => {
     const { gateway } = make();
-    const initial = gateway.resync();
+    const initial = gateway.resync({ kind: 'subscribe' });
     const broadcast: CommandDeltaEvent[] = [];
     gateway.onEvent((event) => broadcast.push(event));
     const observed = gateway.registerAgent({
@@ -753,10 +753,10 @@ describe('command gateway: resync snapshots and deltas', () => {
       agent: { agentId: observed.agentId, observedSessionId: 'late-session-1' },
     });
     assertEventsValid(broadcast);
-    const delta = gateway.resync({ sinceRevision: initial.revision });
+    const delta = gateway.resync({ kind: 'subscribe', sinceRevision: initial.revision });
     expect(delta.kind).toBe('resync-delta');
     if (delta.kind === 'resync-delta') expect(delta.events.map((event) => event.kind)).toEqual(['agent-registered']);
-    const fresh = gateway.resync();
+    const fresh = gateway.resync({ kind: 'subscribe' });
     if (fresh.kind !== 'resync-snapshot') throw new Error('expected snapshot');
     expect(fresh.state.agents.some((agent) => agent.agentId === observed.agentId)).toBe(true);
 
@@ -774,7 +774,7 @@ describe('command gateway: resync snapshots and deltas', () => {
       displayName: 'Renamed session',
     });
     expect(broadcast).toHaveLength(2);
-    const renamed = gateway.resync({ sinceRevision: initial.revision });
+    const renamed = gateway.resync({ kind: 'subscribe', sinceRevision: initial.revision });
     if (renamed.kind !== 'resync-delta') throw new Error('expected delta');
     expect(renamed.events.map((event) => event.kind)).toEqual(['agent-registered', 'agent-registered']);
     assertEventsValid(renamed.events);
@@ -782,11 +782,11 @@ describe('command gateway: resync snapshots and deltas', () => {
 
   it('falls back to a full snapshot when the requested revision is outside retained history', () => {
     const { gateway, scheduler, agentId } = make({ gateway: { deltaHistoryLimit: 2 } });
-    const initial = gateway.resync();
+    const initial = gateway.resync({ kind: 'subscribe' });
     expect(initial.revision).toBe(1);
     gateway.handleCommand(assignEnvelope('cmd-gap-1', agentId), { authorized: true });
     expect(gateway.state().revision).toBe(4);
-    const gap = gateway.resync({ sinceRevision: 0 });
+    const gap = gateway.resync({ kind: 'subscribe', sinceRevision: 0 });
     expect(gap.kind).toBe('resync-snapshot');
     if (gap.kind === 'resync-snapshot') {
       expect(gap.reason).toBe('history-gap');
@@ -795,11 +795,11 @@ describe('command gateway: resync snapshots and deltas', () => {
     }
     expect(validateCommandEvent(gap).ok).toBe(true);
 
-    const future = gateway.resync({ sinceRevision: 99 });
+    const future = gateway.resync({ kind: 'subscribe', sinceRevision: 99 });
     expect(future.kind).toBe('resync-snapshot');
     if (future.kind === 'resync-snapshot') expect(future.reason).toBe('history-gap');
 
-    const foreign = gateway.resync({
+    const foreign = gateway.resync({ kind: 'subscribe',
       sinceRevision: 2,
       worldId: asWorldId('world-other'),
     });
@@ -811,7 +811,7 @@ describe('command gateway: resync snapshots and deltas', () => {
     }
     expect(validateCommandEvent(foreign).ok).toBe(true);
 
-    const recent = gateway.resync({ sinceRevision: 2 });
+    const recent = gateway.resync({ kind: 'subscribe', sinceRevision: 2 });
     expect(recent.kind).toBe('resync-delta');
     if (recent.kind === 'resync-delta') expect(recent.events.map((event) => event.revision)).toEqual([3, 4]);
 
@@ -819,7 +819,7 @@ describe('command gateway: resync snapshots and deltas', () => {
     const rejected = gateway.handleCommand(cancelEnvelope('cmd-gap-2', asTaskId('task-000099')), { authorized: true });
     expect(rejected.receipt?.accepted).toBe(false);
     expect(gateway.state().revision).toBe(4);
-    const unchanged = gateway.resync({ sinceRevision: 4 });
+    const unchanged = gateway.resync({ kind: 'subscribe', sinceRevision: 4 });
     expect(unchanged.kind).toBe('resync-delta');
     if (unchanged.kind === 'resync-delta') expect(unchanged.events).toEqual([]);
     scheduler.fireAll();
@@ -843,7 +843,7 @@ describe('command gateway: telemetry hooks and persistence boundary', () => {
     const rejected = gateway.handleCommand(cancelEnvelope('cmd-tel-2', asTaskId('task-000099')), { authorized: true });
     expect(rejected.receipt?.code).toBe('unknown-task');
     scheduler.fireNext();
-    gateway.resync();
+    gateway.resync({ kind: 'subscribe' });
     const names = captured.map((event) => event.name);
     expect(names).toContain('command.received');
     expect(names).toContain('command.accepted');
@@ -930,7 +930,7 @@ describe('command gateway: telemetry hooks and persistence boundary', () => {
     expect(recovered2.transitions.at(-1)).toMatchObject({ from: 'queued', to: 'cancelled', reason: 'reconciled-after-restart' });
     expect(scheduler2.pending()).toHaveLength(0);
     expect(recovered.queue).toEqual({ queued: 0, running: 0, maxQueueSize: 2, maxConcurrency: 1 });
-    const recoveredResync = gateway2.resync();
+    const recoveredResync = gateway2.resync({ kind: 'subscribe' });
     expect(validateCommandEvent(recoveredResync).ok).toBe(true);
 
     const duplicateAfterRestart = gateway2.handleCommand(assignEnvelope('cmd-p1', agent2.agentId, 'running at crash'), {
@@ -962,7 +962,7 @@ describe('command gateway: telemetry hooks and persistence boundary', () => {
     const reloaded = new FileCommandPersistence(journalPath).load(worldId);
     expect(reloaded.tasks).toHaveLength(2);
     expect(reloaded.commands.map((command) => command.commandId).sort()).toEqual(['cmd-p1', 'cmd-p2', 'cmd-p3']);
-    expect(validateCommandEvent(gateway2.resync()).ok).toBe(true);
+    expect(validateCommandEvent(gateway2.resync({ kind: 'subscribe' })).ok).toBe(true);
   });
   it('journals accepted commands atomically with their resulting task and recovers from a failed append', () => {
     const inner = new InMemoryCommandPersistence();

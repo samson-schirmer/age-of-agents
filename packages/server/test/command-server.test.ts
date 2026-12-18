@@ -423,6 +423,12 @@ describe('command core over the observation-mode server', () => {
     expect((await fetchStatus(server.url)).tasks).toHaveLength(0);
   }, 15000);
 
+  it('rejects command configuration when demo mode is off', async () => {
+    await expect(
+      startServer({ port: 0, demo: false, tokenPath: tokenPath(), command: { runMs: 10 } }),
+    ).rejects.toThrow(/requires demo mode/);
+  });
+
   it('rejects a WebSocket handshake without a valid session token', async () => {
     server = await startServer({ port: 0, demo: true, tokenPath: tokenPath(), sim: { seed: 7, agents: 5 } });
     const ws = new WebSocket(`${server.url.replace('http', 'ws')}${WS_PATH}?token=wrong-token`);

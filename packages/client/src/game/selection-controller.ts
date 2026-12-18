@@ -156,7 +156,7 @@ export class SelectionController {
     const hit = nearestUnit(visible, drag.current, this.opts.hitRadius());
     if (hit) {
       if (drag.shift) state.toggleSelect(hit.id);
-      else state.select(hit.id);
+      else state.setSelection([hit.id]);
       return;
     }
     const buildingId = isCanvasAt(rect.left + drag.current.x, rect.top + drag.current.y)
@@ -166,7 +166,7 @@ export class SelectionController {
       state.selectBuilding(buildingId);
       return;
     }
-    if (!drag.shift) state.clearSelection();
+    if (!drag.shift) state.setSelection([]);
   }
 
   private commitBoxSelection(drag: DragState): void {

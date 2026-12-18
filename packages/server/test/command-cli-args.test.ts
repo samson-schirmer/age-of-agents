@@ -19,8 +19,13 @@ describe('demo command CLI flags', () => {
     expect(() => parseArgs(['--command-ms'])).toThrow(/Invalid --command-ms/);
   });
 
+  it('requires --demo for command timing and fault flags', () => {
+    expect(() => commandConfigFromCli(parseArgs(['--command-ms=1200']))).toThrow(/require --demo/);
+    expect(() => commandConfigFromCli(parseArgs(['--fail-first-task']))).toThrow(/require --demo/);
+  });
+
   it('fail-first fault fails attempt one and succeeds on retry', () => {
-    const config = commandConfigFromCli(parseArgs(['--fail-first-task']));
+    const config = commandConfigFromCli(parseArgs(['--demo', '--fail-first-task']));
     expect(config?.runMs).toBeUndefined();
     const attempt = (n: number): TaskSnapshot => ({ attempt: n } as TaskSnapshot);
     expect(config!.outcome!(attempt(1), 'run-1' as never)).toBe('failure');

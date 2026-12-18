@@ -38,10 +38,10 @@ function resetWorld(): void {
 beforeEach(resetWorld);
 
 describe('multi-unit selection store', () => {
-  it('select sets a single selection and toggleSelect adds/removes while keeping a primary', () => {
+  it('setSelection sets a single selection and toggleSelect adds/removes while keeping a primary', () => {
     useWorld.setState({ heroes: { h1: hero('h1'), h2: hero('h2'), h3: hero('h3') } });
     const store = useWorld.getState();
-    store.select('h1');
+    store.setSelection(['h1']);
     expect(useWorld.getState().selectedSessionIds).toEqual(['h1']);
     expect(useWorld.getState().selectedSessionIds[0]).toBe('h1');
 
@@ -58,13 +58,13 @@ describe('multi-unit selection store', () => {
     expect(useWorld.getState().selectedSessionIds[0]).toBeUndefined();
   });
 
-  it('setSelection dedupes, ignores unknown sessions and clears via clearSelection', () => {
+  it('setSelection dedupes, ignores unknown sessions and clears with an empty list', () => {
     useWorld.setState({ heroes: { h1: hero('h1'), h2: hero('h2') } });
     useWorld.getState().setSelection(['h2', 'missing', 'h2', 'h1']);
     expect(useWorld.getState().selectedSessionIds).toEqual(['h2', 'h1']);
     expect(useWorld.getState().selectedSessionIds[0]).toBe('h2');
 
-    useWorld.getState().clearSelection();
+    useWorld.getState().setSelection([]);
     expect(useWorld.getState().selectedSessionIds).toEqual([]);
     expect(useWorld.getState().selectedSessionIds[0]).toBeUndefined();
   });
@@ -73,23 +73,23 @@ describe('multi-unit selection store', () => {
     const heroes = { h1: { ...hero('h1'), state: 'working' as const, currentTool: 'Edit' }, h2: hero('h2') };
     useWorld.setState({ heroes });
     const before = JSON.stringify(useWorld.getState().heroes);
-    useWorld.getState().select('h1');
+    useWorld.getState().setSelection(['h1']);
     useWorld.getState().toggleSelect('h2');
     useWorld.getState().setSelection(['h2']);
-    useWorld.getState().clearSelection();
+    useWorld.getState().setSelection([]);
     expect(JSON.stringify(useWorld.getState().heroes)).toBe(before);
   });
 
   it('hero removal and snapshots prune selection and control groups to live heroes', () => {
     useWorld.setState({ heroes: { h1: hero('h1'), h2: hero('h2') } });
-    useWorld.getState().select('h1');
+    useWorld.getState().setSelection(['h1']);
     useWorld.getState().toggleSelect('h2');
     useWorld.getState().assignControlGroup(1);
 
     useWorld.getState().apply({ type: 'hero-removed', sessionId: 'h2' });
     expect(useWorld.getState().selectedSessionIds).toEqual(['h1']);
     expect(useWorld.getState().selectedSessionIds[0]).toBe('h1');
-    expect(useWorld.getState().controlGroups[1]).toEqual(['h1']);
+    expect(useWorld.getState().controlGroups['1']).toEqual(['h1']);
 
     useWorld.getState().apply({
       type: 'snapshot',

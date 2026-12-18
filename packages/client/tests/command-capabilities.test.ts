@@ -10,7 +10,7 @@ import {
   commandActionState,
   describeAgentCapability,
   findAgentForSession,
-  summarizeCapabilities,
+  planAssignment,
 } from '../src/command/capabilities';
 
 const AGENT: AgentIdentity = {
@@ -96,7 +96,7 @@ describe('contextual capability model', () => {
     expect(categoryForExecution(undefined)).toBe('unsupported');
   });
 
-  it('summarizes panel badges, assignable agents and unsupported-action fallback', () => {
+  it('plans assignable targets and skipped units for the panel and dispatcher', () => {
     const demoProviders = { 'demo-simulator': createDemoProviderDescriptor() };
     const demo = describeAgentCapability('sim-agent-0001', { [AGENT.agentId]: AGENT }, demoProviders);
 
@@ -123,31 +123,24 @@ describe('contextual capability model', () => {
       { [real.agentId]: real },
       { 'real-provider': REAL_PROVIDER },
     );
-
-    const demoSummary = summarizeCapabilities([demo]);
-    expect(demoSummary.categories).toEqual(['demo-only']);
-    expect(demoSummary.assignable).toEqual([demo]);
-    expect(demoSummary).toMatchObject({
-      hasSimulated: true,
-      hasObserved: false,
-      hasManaged: false,
-      showUnsupported: false,
-    });
-
-    const observedSummary = summarizeCapabilities([observedView]);
-    expect(observedSummary.categories).toEqual(['observed']);
-    expect(observedSummary.assignable).toEqual([]);
-    expect(observedSummary).toMatchObject({ hasObserved: true, showUnsupported: true });
-
-    const managedSummary = summarizeCapabilities([managed]);
-    expect(managedSummary.assignable).toEqual([managed]);
-    expect(managedSummary).toMatchObject({ hasManaged: true, showUnsupported: true });
-
     const unsupported = describeAgentCapability('missing', {}, {});
-    expect(summarizeCapabilities([unsupported])).toMatchObject({
-      categories: ['unsupported'],
-      assignable: [],
-      showUnsupported: false,
+
+    expect(planAssignment([demo])).toEqual({ targets: [demo], skipped: [] });
+    expect(planAssignment([observedView])).toEqual({
+      targets: [],
+      skipped: [{ sessionId: 'sess-1', reason: 'observed' }],
+    });
+    expect(planAssignment([managed])).toEqual({ targets: [managed], skipped: [] });
+    expect(planAssignment([unsupported])).toEqual({
+      targets: [],
+      skipped: [{ sessionId: 'missing', reason: 'unsupported' }],
+    });
+    expect(planAssignment([demo, observedView, managed, unsupported])).toEqual({
+      targets: [demo, managed],
+      skipped: [
+        { sessionId: 'sess-1', reason: 'observed' },
+        { sessionId: 'missing', reason: 'unsupported' },
+      ],
     });
   });
 });

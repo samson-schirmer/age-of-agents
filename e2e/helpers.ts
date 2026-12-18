@@ -185,6 +185,25 @@ export async function waitForCommandConnected(page: Page): Promise<void> {
   });
 }
 
+
+export interface PromptSubmission {
+  commandId: string;
+  transportPending: boolean;
+}
+
+/** Assign-task submissions for one prompt, derived from the raw eval records. */
+export async function submissionsForPrompt(page: Page, prompt: string): Promise<PromptSubmission[]> {
+  return page.evaluate(
+    (value) =>
+      window.__aoaEval!.commands().submissions.flatMap((submission) => {
+        const command = submission.envelope.command;
+        if (command.kind !== 'assign-task' || command.instruction.prompt !== value) return [];
+        return [{ commandId: submission.envelope.commandId, transportPending: submission.status.kind === 'pending' }];
+      }),
+    prompt,
+  );
+}
+
 /** Reads the server's command gateway state from the page origin. */
 export async function fetchCommandStatus(page: Page): Promise<{
   worldId: string;

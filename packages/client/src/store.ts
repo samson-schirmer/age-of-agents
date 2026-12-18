@@ -24,7 +24,7 @@ interface WorldStore {
   /** All selected hero session ids; the first id is the primary. */
   selectedSessionIds: string[];
   /** Control groups 1-9: ordered hero session ids assigned with Ctrl+digit. */
-  controlGroups: Record<number, string[]>;
+  controlGroups: Record<string, string[]>;
   selectedBuildingId?: string;
   /** Whether the camera should follow the selected hero (opt-in per agent; resets on selection change). */
   autofollow: boolean;
@@ -46,10 +46,8 @@ interface WorldStore {
   simulation?: SimulationInfo;
   setConnected(connected: boolean): void;
   setSimulation(simulation?: SimulationInfo): void;
-  select(sessionId?: string): void;
   toggleSelect(sessionId: string): void;
   setSelection(ids: string[]): void;
-  clearSelection(): void;
   assignControlGroup(group: number): boolean;
   recallControlGroup(group: number): boolean;
   selectBuilding(buildingId?: string): void;
@@ -102,13 +100,13 @@ function selectHeroes(
 }
 
 function pruneGroups(
-  groups: Record<number, string[]>,
+  groups: Record<string, string[]>,
   heroes: Record<string, HeroSnapshot>,
-): Record<number, string[]> {
-  const next: Record<number, string[]> = {};
+): Record<string, string[]> {
+  const next: Record<string, string[]> = {};
   for (const [key, ids] of Object.entries(groups)) {
     const live = dedupeExisting(ids, heroes);
-    if (live.length > 0) next[Number(key)] = live;
+    if (live.length > 0) next[key] = live;
   }
   return next;
 }
@@ -141,7 +139,6 @@ export const useWorld = create<WorldStore>((set, get) => ({
   // Unit and building selection are mutually exclusive (one right-side panel).
   // Reset autofollow only when the target CHANGES (opt-in per agent): clicking
   // the already followed unit does not break follow, switching to another does.
-  select: (sessionId) => set((s) => selectHeroes(s, sessionId ? [sessionId] : [])),
   toggleSelect: (sessionId) =>
     set((s) => {
       if (!s.heroes[sessionId]) return s;
@@ -151,14 +148,13 @@ export const useWorld = create<WorldStore>((set, get) => ({
       return selectHeroes(s, ids);
     }),
   setSelection: (ids) => set((s) => selectHeroes(s, ids)),
-  clearSelection: () =>
-    set({ selectedSessionIds: EMPTY_IDS, selectedBuildingId: undefined, autofollow: false }),
   assignControlGroup: (group) => {
     if (!Number.isInteger(group) || group < 1 || group > 9) return false;
     const state = get();
     const members = dedupeExisting(state.selectedSessionIds, state.heroes);
     if (members.length === 0) return false;
-    const existing = state.controlGroups[group];
+    const key = String(group);
+    const existing = state.controlGroups[key];
     if (
       existing &&
       existing.length === members.length &&
@@ -166,12 +162,12 @@ export const useWorld = create<WorldStore>((set, get) => ({
     ) {
       return false;
     }
-    set({ controlGroups: { ...state.controlGroups, [group]: members } });
+    set({ controlGroups: { ...state.controlGroups, [key]: members } });
     return true;
   },
   recallControlGroup: (group) => {
     const state = get();
-    const selection = selectHeroes(state, state.controlGroups[group] ?? []);
+    const selection = selectHeroes(state, state.controlGroups[String(group)] ?? []);
     if (selection.selectedSessionIds.length === 0) return false;
     set(selection);
     return true;

@@ -811,12 +811,15 @@ export function isValidRevision(value: unknown): value is number {
   return isNonNegativeInt(value);
 }
 
-/** Validation for a client subscribe/resync message's optional sinceRevision and worldId. */
-export function validateResyncRequest(input: unknown): ValidationResult<{
+/** Validated client subscribe/resync request consumed by the gateway. */
+export interface ResyncRequest {
   sinceRevision?: number;
   worldId?: WorldId;
   kind: 'subscribe' | 'resync';
-}> {
+}
+
+/** Validation for a client subscribe/resync message's optional sinceRevision and worldId. */
+export function validateResyncRequest(input: unknown): ValidationResult<ResyncRequest> {
   if (!isRecord(input)) return { ok: false, errors: ['message: must be an object'] };
   if (input.type !== 'command-subscribe' && input.type !== 'command-resync') {
     return { ok: false, errors: ['message.type: expected command-subscribe or command-resync'] };

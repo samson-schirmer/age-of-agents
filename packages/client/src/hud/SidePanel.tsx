@@ -63,7 +63,7 @@ export function SidePanel() {
   const peonsMap = useWorld((s) => s.peons);
   const missionsMap = useWorld((s) => s.missions);
   const lines = useWorld((s) => (selected ? s.transcripts[selected] ?? NO_LINES : NO_LINES));
-  const select = useWorld((s) => s.select);
+  const setSelection = useWorld((s) => s.setSelection);
   const autofollow = useWorld((s) => s.autofollow);
   const setAutofollow = useWorld((s) => s.setAutofollow);
   const themeId = useSettings((s) => s.themeId);
@@ -135,7 +135,7 @@ export function SidePanel() {
           </div>
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6, flex: 'none' }}>
-          <button className="ghost" onClick={() => select(undefined)}>
+          <button className="ghost" onClick={() => setSelection([])}>
             ✕
           </button>
           <label

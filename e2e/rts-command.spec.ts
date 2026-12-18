@@ -6,6 +6,7 @@ import {
   fetchCommandStatus,
   pickClickableUnits,
   startDemoServer,
+  submissionsForPrompt,
   waitForCommandAgents,
   waitForCommandConnected,
   waitForPausedScene,
@@ -204,10 +205,7 @@ test.describe('RTS instruction lifecycle in the demo simulation', () => {
     await expect(rowFor(page, prompt)).toHaveCount(1);
     const status = await fetchCommandStatus(page);
     expect(status.tasks.filter((task) => task.prompt === prompt)).toHaveLength(1);
-    const submissions = await page.evaluate(
-      (value) => window.__aoaEval!.commands().submissions.filter((sub) => sub.prompt === value),
-      prompt,
-    );
+    const submissions = await submissionsForPrompt(page, prompt);
     expect(submissions).toHaveLength(1);
   });
 
@@ -228,10 +226,7 @@ test.describe('RTS instruction lifecycle in the demo simulation', () => {
     await expect(rowFor(page, offlinePrompt)).toHaveAttribute('data-execution', 'simulated');
     await expect(rowFor(page, offlinePrompt).getByTestId('task-simulated')).toBeVisible();
     await expect(rowFor(page, offlinePrompt).getByTestId('waiting-connection')).toBeVisible();
-    const pending = await page.evaluate(
-      (prompt) => window.__aoaEval!.commands().submissions.filter((sub) => sub.prompt === prompt),
-      offlinePrompt,
-    );
+    const pending = await submissionsForPrompt(page, offlinePrompt);
     expect(pending).toHaveLength(1);
     expect(pending[0].transportPending).toBe(true);
 
@@ -242,10 +237,7 @@ test.describe('RTS instruction lifecycle in the demo simulation', () => {
     await expect(rowFor(page, offlinePrompt).getByTestId('waiting-connection')).toHaveCount(0);
     const offlineStatus = await fetchCommandStatus(page);
     expect(offlineStatus.tasks.filter((task) => task.prompt === offlinePrompt)).toHaveLength(1);
-    const settled = await page.evaluate(
-      (prompt) => window.__aoaEval!.commands().submissions.filter((sub) => sub.prompt === prompt),
-      offlinePrompt,
-    );
+    const settled = await submissionsForPrompt(page, offlinePrompt);
     expect(settled).toHaveLength(1);
     expect(settled[0].transportPending).toBe(false);
 

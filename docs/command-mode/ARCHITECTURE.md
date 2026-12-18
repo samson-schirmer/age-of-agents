@@ -124,11 +124,10 @@ server orchestration; client depends on shared contracts and a renderer-independ
   middle/right buttons; wheel zoom is unchanged. Touch taps select (touch drags pan the camera) and arrow
   keys pan the camera for trackpad users (`resolveShortcut` returns `{ kind: 'pan', dx, dy }` and
   `installGlobalShortcuts` calls `GameView.panBy`). `commitClick` resolves one click in priority order —
-  nearest visible unit, then `buildingAt` (Pixi `rootBoundary.hitTest` mapped to a building id), then
-  empty terrain — and performs one store write. Box drags and clicks therefore need no tap suppression:
-  the view installs no building tap handler and nothing else competes for left clicks. Units, building
-  effects and decorations set `eventMode = 'none'` so their visual bounds cannot swallow the Pixi
-  building hit test.
+  nearest visible unit, then `buildingAt` (GameView's geometric hit test over building container screen
+  bounds, topmost zIndex winning), then empty terrain — and performs one store write. Box drags and
+  clicks therefore need no tap suppression: the view installs no building tap handler, nothing else
+  competes for left clicks, and surrounding visuals need no Pixi `eventMode` opt-outs.
   Clicks hit-test nearest live unit screen points (peons map to their parent session), shift-click toggles
   membership, empty terrain/`Escape`/Clear selection clears indicators and summaries. Selection lives in
   `useWorld` (`selectedSessionIds` with the first id as primary, and `controlGroups`) and is pruned on
@@ -146,31 +145,35 @@ server orchestration; client depends on shared contracts and a renderer-independ
   server's agent and provider descriptors: `managed` (`real`), `demo-only` (`simulated`), `observed`
   (observation-only) and `unsupported` (unknown provider or missing action). It also owns the pure
   cancel/retry task-command policy (`TASK_COMMAND_SPECS`, `taskActionFor`) shared by task views and the
-  command client. `CommandPanel.tsx` shows contextual badges (without duplicating the unsupported badge),
-  selected chips, disabled controls with reasons for unsupported/observed units, and the visible
-  simulated-execution labels. Observation mode remains monitoring-only and has no simulation banner.
+  command client, plus one pure `planAssignment(capabilities)` decision used by both panel enablement
+  and the dispatcher. `CommandPanel.tsx` derives its labels and capability badges (including the
+  unsupported badge without duplication) from one category list, shows selected chips, disabled
+  controls with reasons for unsupported/observed units, and visible simulated-execution labels.
+  Observation mode remains monitoring-only and has no simulation banner.
 - **Command ledger and transport**: `@agent-citadel/shared` owns `parseCommandSocketMessage` next to
   `validateCommandEvent` and `commandIdOf`; `ws.ts` forwards validated messages, so command events are
   validated once at the wire. `command-store.ts` keeps a bounded client-side ledger keyed by `commandId`
   (receipts, task states, agent registrations, resync snapshots/deltas) with errors bounded separately,
   applying typed events through a plain reducer. Each `SubmissionRecord` stores one required envelope and
-  a discriminated `status`: `pending`, `acknowledged` (`via: 'receipt' | 'resync'`), or `rejected`
-  (`via: 'receipt' | 'world-reset' | 'wire-error'`). Reconcile moves pending to resync acknowledgment;
+  a discriminated `status` with an optional `receipt`: `pending`, `acknowledged` (`via: 'receipt' | 'resync'`),
+  or `rejected` (`via: 'receipt' | 'world-reset' | 'wire-error'`). Reconcile moves pending to resync acknowledgment;
   pending outbox and trimming filter `status.kind === 'pending'`; a `command-error` carrying a
   `commandId` records a wire-error rejection and drops that submission from the pending outbox. No
   terminal state or provider receipt is invented.
   `command-client.ts` subscribes on socket open, sends versioned envelopes, and reuses pending identical
   assignments through one `findPendingSubmission` lookup (one dedupe mechanism, no module-level
   mutable click timer). Reconnect sends `sinceRevision` with the last `worldId`; `CommandGateway.resync`
-  derives the `connect`/`request` telemetry reason itself, serves a delta only when the world matches and
+  takes the validated `ResyncRequest`, derives the `connect`/`request` telemetry reason itself, serves a delta only when the world matches and
   otherwise a full snapshot (a restarted server is a new world and stale tasks/acknowledged history do
   not carry over). Still-pending submissions are resent with the identical envelope/`commandId` after
   resync so server idempotency keeps one task/run. `task-view.ts` builds ordered pending → acknowledged →
   queued → running → terminal steps from the status union and attaches cancel/retry actions only when
-  capability and task state allow.
+  capability and task state allow. `TaskView` carries only key, task, submission, sessionId, phase, steps,
+  action and actionable; `TaskRow` reads task, submission and provider fields directly.
 - **Demo CLI hooks**: `packages/server/src/cli-args.ts` adds `--command-ms <ms>` (simulated run duration)
   and `--fail-first-task` (demo-only fault: attempt 1 fails, retry succeeds), threaded into `startServer`'s
-  `DemoProviderAdapter`. These configure simulated execution only; no real adapter or network call exists.
+  `DemoProviderAdapter`. Both flags require `--demo`, rejected by CLI config assembly and `startServer`
+  outside demo mode. These configure simulated execution only; no real adapter or network call exists.
 - **Observation E2E fixture**: an isolated HOME with one Claude-format transcript verifies the existing
   watcher/state machine still renders the agent, and the command panel labels it observed with assignment
   disabled.

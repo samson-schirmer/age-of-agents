@@ -35,36 +35,36 @@ describe('autofollow in store', () => {
   });
 
   it('selection change to a DIFFERENT unit resets autofollow', () => {
-    useWorld.getState().select('hero-1');
+    useWorld.getState().setSelection(['hero-1']);
     useWorld.getState().setAutofollow(true);
-    useWorld.getState().select('hero-2');
+    useWorld.getState().setSelection(['hero-2']);
     expect(useWorld.getState().autofollow).toBe(false);
     expect(useWorld.getState().selectedSessionIds[0]).toBe('hero-2');
   });
 
   it('clicking the SAME followed unit again does NOT break autofollow', () => {
-    useWorld.getState().select('hero-1');
+    useWorld.getState().setSelection(['hero-1']);
     useWorld.getState().setAutofollow(true);
-    useWorld.getState().select('hero-1');
+    useWorld.getState().setSelection(['hero-1']);
     expect(useWorld.getState().autofollow).toBe(true);
   });
 
-  it('closing the panel (select(undefined)) resets autofollow', () => {
-    useWorld.getState().select('hero-1');
+  it('clearing the selection resets autofollow', () => {
+    useWorld.getState().setSelection(['hero-1']);
     useWorld.getState().setAutofollow(true);
-    useWorld.getState().select(undefined);
+    useWorld.getState().setSelection([]);
     expect(useWorld.getState().autofollow).toBe(false);
   });
 
   it('selectBuilding resetuje autofollow', () => {
-    useWorld.getState().select('hero-1');
+    useWorld.getState().setSelection(['hero-1']);
     useWorld.getState().setAutofollow(true);
     useWorld.getState().selectBuilding('forge');
     expect(useWorld.getState().autofollow).toBe(false);
   });
 
   it('removing the FOLLOWED hero clears selection and autofollow', () => {
-    useWorld.getState().select('hero-1');
+    useWorld.getState().setSelection(['hero-1']);
     useWorld.getState().setAutofollow(true);
     useWorld.getState().apply({ type: 'hero-removed', sessionId: 'hero-1' });
     expect(useWorld.getState().selectedSessionIds[0]).toBeUndefined();
@@ -72,7 +72,7 @@ describe('autofollow in store', () => {
   });
 
   it('removing a DIFFERENT hero does not change selection/autofollow', () => {
-    useWorld.getState().select('hero-1');
+    useWorld.getState().setSelection(['hero-1']);
     useWorld.getState().setAutofollow(true);
     useWorld.getState().apply({ type: 'hero-removed', sessionId: 'hero-2' });
     expect(useWorld.getState().selectedSessionIds[0]).toBe('hero-1');

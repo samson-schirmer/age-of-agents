@@ -288,19 +288,19 @@ watchers, pending-question/permission flows, loopback-only binding and session-t
   rejected rows via the provider descriptor before a task exists), cancels queued/running
   runs, retries failed/cancelled tasks as a new run on the same task with a new run id, deduplicates fast
   duplicate clicks/pending identical assigns, and keeps one task/run across offline pending resend and
-  reconnect resync. Client submissions carry a discriminated status (`pending`, receipt/resync
-  `acknowledged`, receipt/world-reset/wire-error `rejected`), and the shared wire parser validates command
-  events once. A restarted server is a new world: its snapshot drops stale tasks/history and an
+  reconnect resync. Client submissions carry a three-kind discriminated status with an optional receipt
+  (`pending`, `acknowledged` via receipt/resync, or `rejected` via receipt/world-reset/wire-error), and the
+  shared wire parser validates command events once. A restarted server is a new world: its snapshot drops stale tasks/history and an
   old-world `worldId` cannot resume a delta.
 - Demo-only server CLI flags `--command-ms <ms>` and `--fail-first-task` configure simulated duration and
-  deterministic attempt-1 failure; no real provider adapter is registered.
+  deterministic attempt-1 failure and are rejected without `--demo`; no real provider adapter is registered.
 - Capability categories, command ledger/views, selection geometry and shortcuts are unit tested.
 
 ### Tests and evidence
 
-- `npm test`: exit 0; server 65 files / 417 tests, client 43 files / 272 tests (108 files / 689 tests).
+- `npm test`: exit 0; server 65 files / 419 tests, client 43 files / 272 tests (108 files / 691 tests).
   New test files: `packages/client/tests/{selection,control-groups,command-store,command-capabilities,selection-controller,eval-hook}.test.ts`
-  (39 tests) and `packages/server/test/{command-cli-args,command-resync-world}.test.ts` (4 tests);
+  (39 tests) and `packages/server/test/{command-cli-args,command-resync-world}.test.ts` (5 tests);
   `command-contracts.test.ts` extends resync-request validation for the optional `worldId`.
 - Repeated rounds at the initial proof head (18733a7): edited/new unit tests ran 10 rounds in a row
   with no retries (client 4 files / 30 tests as they stood then; server 3 files / 11 tests; 10/10

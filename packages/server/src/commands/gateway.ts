@@ -21,6 +21,7 @@ import {
   type CommandStateSnapshot,
   type CommandRejectionCode,
   type ProviderDescriptor,
+  type ResyncRequest,
   type RunId,
   type TaskId,
   type TaskSnapshot,
@@ -952,9 +953,7 @@ export class CommandGateway {
    * A world mismatch always yields a full snapshot rather than replaying
    * another world's retained delta history.
    */
-  resync(
-    request: { sinceRevision?: number; worldId?: WorldId; kind?: 'subscribe' | 'resync' } = {},
-  ): CommandEventV1 {
+  resync(request: ResyncRequest): CommandEventV1 {
     // A command-subscribe always follows a socket opening (fresh or reconnect);
     // an explicit command-resync is a request, whether or not it resumes a revision.
     const reason = request.kind === 'subscribe' ? 'connect' : 'request';

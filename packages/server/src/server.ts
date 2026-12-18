@@ -79,6 +79,7 @@ export interface RunningServer {
 }
 
 export async function startServer(opts: StartServerOptions): Promise<RunningServer> {
+  if (!opts.demo && opts.command) throw new Error('Command configuration requires demo mode');
   const host = opts.host ?? '127.0.0.1';
   const LOOPBACK = new Set(['127.0.0.1', '::1', 'localhost']);
   if (!LOOPBACK.has(host) && process.env.AOA_ALLOW_REMOTE !== '1') {

@@ -7,7 +7,7 @@ import { ProviderEmblem } from './ProviderEmblem';
 export function Portraits() {
   const heroes = useWorld((s) => s.heroes);
   const selectedIds = useWorld((s) => s.selectedSessionIds);
-  const select = useWorld((s) => s.select);
+  const setSelection = useWorld((s) => s.setSelection);
   const toggleSelect = useWorld((s) => s.toggleSelect);
   const t = useUi();
 
@@ -34,11 +34,11 @@ export function Portraits() {
                 toggleSelect(hero.sessionId);
                 return;
               }
-              select(hero.sessionId);
+              setSelection([hero.sessionId]);
               getGameView()?.centerOnUnit(hero.sessionId);
             }}
             onDoubleClick={() => {
-              select(hero.sessionId);
+              setSelection([hero.sessionId]);
               getGameView()?.focusOnUnit(hero.sessionId);
             }}
           >

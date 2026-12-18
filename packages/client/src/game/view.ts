@@ -176,9 +176,6 @@ export class GameView {
       screenHeight: host.clientHeight,
     });
     this.viewport.drag({ mouseButtons: 'middle-right' }).pinch().wheel().decelerate();
-    // Non-interactive visuals opt out of Pixi hit testing so building hit tests
-    // are not swallowed by decorative sprites, units or effect layers above them.
-    this.fxLayer.eventMode = 'none';
     this.viewport.clamp({ direction: 'all', underflow: 'center' });
     this.app.stage.addChild(this.viewport);
 
@@ -261,7 +258,6 @@ export class GameView {
         const tex = getDecorationTexture(p.kind);
         if (!tex) continue;
         const sprite = new Sprite(tex);
-        sprite.eventMode = 'none';
         sprite.anchor.set(0.5, 1);
         sprite.scale.set((this.theme.tile * DECO_W[p.kind]) / tex.width);
         const s = projection.toScreen(p.gx, p.gy);
@@ -284,15 +280,21 @@ export class GameView {
       unitPoints: () => this.unitScreenPositions(),
       hitRadius: () => Math.max(14, Math.min(48, this.theme.tile * 0.5 * this.cameraZoom())),
       buildingAt: (point) => {
-        const events = this.app.renderer.events;
-        if (!events) return undefined;
-        let node: Container | null = events.rootBoundary.hitTest(point.x, point.y) ?? null;
-        while (node) {
-          const id = this.buildingNodes.get(node);
-          if (id) return id;
-          node = node.parent;
+        // Resolve buildings from their own screen bounds so surrounding Pixi
+        // visuals (units, decorations, effects) need no eventMode opt-outs.
+        let found: { id: string; zIndex: number; order: number } | undefined;
+        let order = 0;
+        for (const [node, id] of this.buildingNodes) {
+          const bounds = node.getBounds();
+          if (
+            bounds.containsPoint(point.x, point.y) &&
+            (!found || node.zIndex > found.zIndex || (node.zIndex === found.zIndex && order > found.order))
+          ) {
+            found = { id, zIndex: node.zIndex, order };
+          }
+          order += 1;
         }
-        return undefined;
+        return found?.id;
       },
     });
 

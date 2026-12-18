@@ -1,12 +1,19 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { isSimulatedExecution } from '@agent-citadel/shared';
 import { useWorld } from '../store';
-import { useCommand } from '../command-store';
+import { useCommand, submissionAgentId, submissionPrompt } from '../command-store';
 import { assignTaskToSelection, taskCommand } from '../command/command-client';
 import { buildTaskViews, type TaskPhase, type TaskView } from '../command/task-view';
-import { describeAgentCapability, summarizeCapabilities, type CapabilityCategory, type TaskCommandKind } from '../command/capabilities';
+import {
+  commandActionState,
+  describeAgentCapability,
+  planAssignment,
+  type CapabilityCategory,
+  type TaskCommandKind,
+} from '../command/capabilities';
 import { useUi, type UiStrings } from '../i18n';
 import { clip } from '../util';
+import './CommandPanel.css';
 
 const CAPABILITY_LABEL: Record<CapabilityCategory, (t: UiStrings) => string> = {
   managed: (t) => t.commandCapabilityManaged,
@@ -20,6 +27,29 @@ const CAPABILITY_HINT: Record<CapabilityCategory, (t: UiStrings) => string> = {
   'demo-only': (t) => t.commandHintDemo,
   observed: (t) => t.commandHintObserved,
   unsupported: (t) => t.commandHintUnsupported,
+};
+
+const LABEL_BADGE: Partial<
+  Record<CapabilityCategory, { className: string; testId: string; icon: string; text: (t: UiStrings) => string }>
+> = {
+  'demo-only': {
+    className: 'sim',
+    testId: 'simulated-label',
+    icon: '⚗',
+    text: (t) => t.commandSimulated,
+  },
+  observed: {
+    className: 'observed',
+    testId: 'observed-label',
+    icon: '👁',
+    text: (t) => t.commandObserved,
+  },
+  managed: {
+    className: 'managed',
+    testId: 'managed-label',
+    icon: '⚙',
+    text: (t) => t.commandManaged,
+  },
 };
 
 const PHASE_LABEL: Record<TaskPhase, (t: UiStrings) => string> = {
@@ -47,7 +77,7 @@ const TASK_ACTION_TEST_ID: Record<TaskCommandKind, string> = {
 export function CommandPanel() {
   const selectedIds = useWorld((s) => s.selectedSessionIds);
   const heroes = useWorld((s) => s.heroes);
-  const clearSelection = useWorld((s) => s.clearSelection);
+  const setSelection = useWorld((s) => s.setSelection);
   const agents = useCommand((s) => s.agents);
   const providers = useCommand((s) => s.providers);
   const tasks = useCommand((s) => s.tasks);
@@ -70,8 +100,14 @@ export function CommandPanel() {
 
   if (selectedIds.length === 0 || selectedHeroes.length === 0) return null;
 
-  const { categories, assignable, hasSimulated, hasObserved, hasManaged, showUnsupported } =
-    summarizeCapabilities(capabilities);
+  const plan = planAssignment(capabilities);
+  const categories: CapabilityCategory[] = [...new Set(capabilities.map((capability) => capability.category))];
+  if (
+    capabilities.some((capability) => Object.values(capability.actionState).includes('unsupported')) &&
+    !categories.includes('unsupported')
+  ) {
+    categories.push('unsupported');
+  }
 
   const onAssign = (event: FormEvent): void => {
     event.preventDefault();
@@ -90,28 +126,26 @@ export function CommandPanel() {
       <div className="command-head">
         <span className="command-title px">{t.commandPanel}</span>
         <div className="command-labels">
-          {hasSimulated && (
-            <span className="command-label command-label--sim" data-testid="simulated-label">
-              ⚗ {t.commandSimulated}
-            </span>
-          )}
-          {hasObserved && (
-            <span className="command-label command-label--observed" data-testid="observed-label">
-              👁 {t.commandObserved}
-            </span>
-          )}
-          {hasManaged && (
-            <span className="command-label command-label--managed" data-testid="managed-label">
-              ⚙ {t.commandManaged}
-            </span>
-          )}
+          {categories.map((category) => {
+            const badge = LABEL_BADGE[category];
+            if (!badge) return null;
+            return (
+              <span
+                key={category}
+                className={`command-label command-label--${badge.className}`}
+                data-testid={badge.testId}
+              >
+                {badge.icon} {badge.text(t)}
+              </span>
+            );
+          })}
         </div>
         <button
           className="ghost command-clear"
           data-testid="clear-selection"
           title={t.selectionClearHint}
           onClick={() => {
-            clearSelection();
+            setSelection([]);
             setFeedback(undefined);
           }}
         >
@@ -137,23 +171,13 @@ export function CommandPanel() {
           <span
             key={category}
             className={`command-cap command-cap--${category}`}
-            data-testid="capability-badge"
+            data-testid={category === 'unsupported' ? 'unsupported-capability' : 'capability-badge'}
             data-capability={category}
             title={CAPABILITY_HINT[category](t)}
           >
             {CAPABILITY_LABEL[category](t)}
           </span>
         ))}
-        {showUnsupported && (
-          <span
-            className="command-cap command-cap--unsupported"
-            data-testid="unsupported-capability"
-            data-capability="unsupported"
-            title={t.commandHintUnsupported}
-          >
-            {t.commandCapabilityUnsupported}
-          </span>
-        )}
       </div>
 
       <form className="command-assign" onSubmit={onAssign}>
@@ -169,7 +193,7 @@ export function CommandPanel() {
           rows={1}
           maxLength={4000}
           value={instruction}
-          disabled={assignable.length === 0}
+          disabled={plan.targets.length === 0}
           onChange={(event) => setInstruction(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
@@ -181,11 +205,11 @@ export function CommandPanel() {
           type="submit"
           className="ghost command-assign-btn"
           data-testid="assign-button"
-          data-capability={assignable.length > 0 ? assignable[0].actionState['assign-task'] : 'unsupported'}
-          disabled={assignable.length === 0 || instruction.trim().length === 0}
-          title={assignable.length > 0 ? t.commandAssign : t.commandHintUnsupported}
+          data-capability={plan.targets.length > 0 ? plan.targets[0].actionState['assign-task'] : 'unsupported'}
+          disabled={plan.targets.length === 0 || instruction.trim().length === 0}
+          title={plan.targets.length > 0 ? t.commandAssign : t.commandHintUnsupported}
         >
-          {assignable.length > 0 ? t.commandAssign : t.commandCapabilityUnsupported}
+          {plan.targets.length > 0 ? t.commandAssign : t.commandCapabilityUnsupported}
         </button>
       </form>
       {feedback && (
@@ -211,28 +235,39 @@ export function CommandPanel() {
 }
 
 function TaskRow({ view, t, connected }: { view: TaskView; t: UiStrings; connected: boolean }) {
-  const agentTitle = useWorld((s) => (view.sessionId ? s.heroes[view.sessionId]?.title : undefined)) ?? view.agentId ?? '';
+  const agents = useCommand((s) => s.agents);
+  const providers = useCommand((s) => s.providers);
+  const task = view.task;
+  const submission = view.submission;
+  const submissionAgent = submission ? submissionAgentId(submission) : undefined;
+  const agentTitle = useWorld((s) => (view.sessionId ? s.heroes[view.sessionId]?.title : undefined)) ?? task?.agentId ?? submissionAgent ?? '';
+  const providerId = task?.providerId ?? (submissionAgent ? agents[submissionAgent]?.providerId : undefined);
+  const execution = task?.execution ?? (providerId ? providers[providerId]?.execution : undefined);
+  const prompt = (submission ? submissionPrompt(submission) : undefined) ?? task?.prompt ?? '';
+  const receipt = submission?.status.receipt;
+  const duplicate = receipt?.duplicate === true;
+  const actionCapability = view.action ? commandActionState(providerId, providers, view.action) : 'unsupported';
   const actionLabel = view.action ? TASK_ACTION_LABEL[view.action](t) : '';
   const actionTestId = view.action ? TASK_ACTION_TEST_ID[view.action] : undefined;
   const runAction = () => {
-    if (view.action && view.taskId) taskCommand(view.action, view.taskId);
+    if (view.action && task) taskCommand(view.action, task.taskId);
   };
   return (
     <div
       className={`command-task command-task--${view.phase}`}
       data-testid="task-row"
-      data-task-id={view.taskId ?? ''}
-      data-command-id={view.commandId ?? ''}
+      data-task-id={task?.taskId ?? ''}
+      data-command-id={submission?.envelope.commandId ?? task?.createdByCommandId ?? ''}
       data-state={view.phase}
-      data-execution={view.execution ?? 'unknown'}
-      data-attempt={view.attempt}
-      data-run-id={view.runId ?? ''}
+      data-execution={execution ?? 'unknown'}
+      data-attempt={task?.attempt ?? 1}
+      data-run-id={task?.runId ?? ''}
     >
       <div className="command-task-head">
-        <span className="command-task-prompt" title={view.prompt}>
-          {clip(view.prompt, 56)}
+        <span className="command-task-prompt" title={prompt}>
+          {clip(prompt, 56)}
         </span>
-        {view.execution !== undefined && isSimulatedExecution(view.execution) && (
+        {execution !== undefined && isSimulatedExecution(execution) && (
           <span className="command-task-exec" data-testid="task-simulated">
             ⚗ {t.commandSimulated}
           </span>
@@ -244,10 +279,10 @@ function TaskRow({ view, t, connected }: { view: TaskView; t: UiStrings; connect
       <div className="command-task-meta">
         <span>{clip(agentTitle, 22)}</span>
         <span>
-          {t.commandAttempt} {view.attempt}
+          {t.commandAttempt} {task?.attempt ?? 1}
         </span>
-        {view.duplicate && <span data-testid="duplicate-receipt">{t.commandDuplicate}</span>}
-        {view.submission?.status.kind === 'pending' && !connected && (
+        {duplicate && <span data-testid="duplicate-receipt">{t.commandDuplicate}</span>}
+        {submission?.status.kind === 'pending' && !connected && (
           <span data-testid="waiting-connection">{t.commandWaiting}</span>
         )}
       </div>
@@ -265,28 +300,28 @@ function TaskRow({ view, t, connected }: { view: TaskView; t: UiStrings; connect
           </li>
         ))}
       </ol>
-      {(view.failure || view.cancelReason || view.summary) && (
+      {(task?.failure || task?.cancelReason || task?.summary) && (
         <div className="command-task-result" data-testid="task-result">
-          {view.failure && (
+          {task?.failure && (
             <span data-testid="task-failure">
-              {t.commandFailure}: {clip(view.failure, 80)}
+              {t.commandFailure}: {clip(task.failure, 80)}
             </span>
           )}
-          {view.cancelReason && <span data-testid="task-cancel-reason">{clip(view.cancelReason, 80)}</span>}
-          {view.summary && (
+          {task?.cancelReason && <span data-testid="task-cancel-reason">{clip(task.cancelReason, 80)}</span>}
+          {task?.summary && (
             <span data-testid="task-summary">
-              {t.commandSummary}: {clip(view.summary, 80)}
+              {t.commandSummary}: {clip(task.summary, 80)}
             </span>
           )}
         </div>
       )}
-      {view.action && view.taskId && (
+      {view.action && task && (
         <div className="command-task-actions">
           <button
             type="button"
             className="ghost"
             data-testid={actionTestId}
-            data-capability={view.actionCapability}
+            data-capability={actionCapability}
             disabled={!view.actionable}
             title={view.actionable ? actionLabel : t.commandHintUnsupported}
             onClick={runAction}

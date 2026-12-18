@@ -59,7 +59,8 @@ export function commandActionState(
   providers: Record<string, ProviderDescriptor>,
   kind: CommandKind,
 ): CapabilityCategory {
-  return actionStateFor(providerId ? providers[providerId] : undefined)[kind];
+  const descriptor = providerId ? providers[providerId] : undefined;
+  return descriptor ? actionCategoryFor(descriptor, kind) : 'unsupported';
 }
 
 export const TASK_COMMAND_KINDS = ['cancel-task', 'retry-task'] as const;
@@ -131,29 +132,30 @@ export function describeAgentCapability(
   };
 }
 
-export interface CapabilitySummary {
-  /** Agent-level categories present in the selection, in first-seen order. */
-  categories: CapabilityCategory[];
-  /** Selected capabilities whose provider supports assigning a task now. */
-  assignable: AgentCapabilityView[];
-  hasSimulated: boolean;
-  hasObserved: boolean;
-  hasManaged: boolean;
-  /** Show the unsupported badge when the agent is otherwise supported but one action is not. */
-  showUnsupported: boolean;
+export interface AssignmentSkip {
+  sessionId: string;
+  reason: 'observed' | 'unsupported';
 }
 
-/** Derived labels and assignment availability for the command panel selection summary. */
-export function summarizeCapabilities(capabilities: readonly AgentCapabilityView[]): CapabilitySummary {
-  const categories = [...new Set(capabilities.map((capability) => capability.category))];
-  return {
-    categories,
-    assignable: capabilities.filter((capability) => isActionable(capability.actionState['assign-task'])),
-    hasSimulated: categories.includes('demo-only'),
-    hasObserved: categories.includes('observed'),
-    hasManaged: categories.includes('managed'),
-    showUnsupported:
-      !categories.includes('unsupported') &&
-      capabilities.some((capability) => Object.values(capability.actionState).includes('unsupported')),
-  };
+export interface AssignmentPlan {
+  targets: AgentCapabilityView[];
+  skipped: AssignmentSkip[];
+}
+
+/** The single assignment decision shared by panel enablement and command dispatch. */
+export function planAssignment(capabilities: readonly AgentCapabilityView[]): AssignmentPlan {
+  const targets: AgentCapabilityView[] = [];
+  const skipped: AssignmentSkip[] = [];
+  for (const capability of capabilities) {
+    if (capability.category === 'observed') {
+      skipped.push({ sessionId: capability.sessionId, reason: 'observed' });
+      continue;
+    }
+    if (!isActionable(capability.actionState['assign-task']) || capability.agentId === undefined) {
+      skipped.push({ sessionId: capability.sessionId, reason: 'unsupported' });
+      continue;
+    }
+    targets.push(capability);
+  }
+  return { targets, skipped };
 }

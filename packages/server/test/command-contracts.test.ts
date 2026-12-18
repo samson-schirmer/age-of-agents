@@ -92,11 +92,11 @@ describe('command contracts: schema validation', () => {
       const check = validateCommandEvent(event);
       expect(check.ok, JSON.stringify(check)).toBe(true);
     }
-    const snapshot = gateway.resync();
+    const snapshot = gateway.resync({ kind: 'subscribe' });
     expect(validateCommandEvent(snapshot).ok).toBe(true);
     scheduler.fireNext();
     const again = gateway.handleCommand(assignEnvelope('cmd-two', agentId), { authorized: true });
-    const delta = gateway.resync({ sinceRevision: 0 });
+    const delta = gateway.resync({ kind: 'subscribe', sinceRevision: 0 });
     expect(delta.kind).toBe('resync-delta');
     expect(validateCommandEvent(delta).ok).toBe(true);
     expect(validateCommandEvent(again.events[0]).ok).toBe(true);

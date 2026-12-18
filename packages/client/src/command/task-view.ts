@@ -1,13 +1,6 @@
-import type {
-  CommandKind,
-  CommandReceipt,
-  ExecutionMode,
-  TaskId,
-  TaskSnapshot,
-} from '@agent-citadel/shared';
+import type { TaskSnapshot } from '@agent-citadel/shared';
 import {
   submissionAgentId,
-  submissionPrompt,
   submissionTaskId,
   taskReferencesCommand,
   type CommandStateData,
@@ -17,7 +10,6 @@ import {
   commandActionState,
   isActionable,
   taskActionFor,
-  type CapabilityCategory,
   type TaskCommandKind,
 } from './capabilities';
 
@@ -41,28 +33,12 @@ export type TaskViewData = Pick<CommandStateData, 'agents' | 'providers' | 'task
 
 export interface TaskView {
   key: string;
-  commandId?: string;
-  taskId?: TaskId;
-  runId?: string;
-  kind: CommandKind;
-  prompt: string;
-  sessionId?: string;
-  agentId?: string;
-  phase: TaskPhase;
-  execution?: ExecutionMode;
-  providerId?: string;
-  attempt: number;
-  duplicate: boolean;
-  receipt?: CommandReceipt;
-  failure?: string;
-  cancelReason?: string;
-  summary?: string;
-  createdAt: number;
-  steps: PhaseStep[];
   task?: TaskSnapshot;
   submission?: SubmissionRecord;
+  sessionId: string;
+  phase: TaskPhase;
+  steps: PhaseStep[];
   action?: TaskCommandKind;
-  actionCapability: CapabilityCategory;
   actionable: boolean;
 }
 
@@ -91,10 +67,9 @@ function buildSteps(
   task: TaskSnapshot | undefined,
   phase: TaskPhase,
 ): PhaseStep[] {
-  const receipt =
-    submission && 'receipt' in submission.status ? submission.status.receipt : undefined;
+  const receipt = submission?.status.receipt;
   const receiverAt = receipt?.at ?? task?.createdAt;
-  const acknowledged = Boolean(submission?.status.kind === 'acknowledged' || task);
+  const acknowledged = submission?.status.kind === 'acknowledged' || Boolean(task);
   const queuedAt = task ? phaseTime(task, 'queued') ?? (task.state === 'queued' ? task.createdAt : undefined) : undefined;
   const runningAt = task ? phaseTime(task, 'running') : undefined;
   const steps: PhaseStep[] = [
@@ -134,8 +109,7 @@ function toView(
   submission: SubmissionRecord | undefined,
   data: TaskViewData,
 ): TaskView | undefined {
-  const commandId = submission?.envelope.commandId;
-  const key = task?.taskId ?? commandId;
+  const key = task?.taskId ?? submission?.envelope.commandId;
   if (!key) return undefined;
   const sessionId = submission?.sessionId ?? (task ? data.agents[task.agentId]?.observedSessionId : undefined);
   if (!sessionId) return undefined;
@@ -143,37 +117,22 @@ function toView(
   const providerId = task?.providerId ?? (submissionAgent ? data.agents[submissionAgent]?.providerId : undefined);
   const phase = phaseFor(submission, task);
   const action = task ? taskActionFor(task) : undefined;
-  const actionCapability = action ? commandActionState(providerId, data.providers, action) : 'unsupported';
-  const receipt =
-    submission && 'receipt' in submission.status ? submission.status.receipt : undefined;
+  const actionable =
+    action !== undefined && isActionable(commandActionState(providerId, data.providers, action));
   return {
     key,
-    commandId: commandId ?? task?.createdByCommandId,
-    taskId: task?.taskId,
-    runId: task?.runId,
-    kind: submission?.envelope.command.kind ?? 'assign-task',
-    prompt: (submission ? submissionPrompt(submission) : undefined) ?? task?.prompt ?? '',
-    sessionId,
-    agentId: task?.agentId ?? submissionAgent,
-    phase,
-    // Before the first task event there is no task snapshot yet; the
-    // provider descriptor still tells the panel this is a simulated run.
-    execution: task?.execution ?? (providerId ? data.providers[providerId]?.execution : undefined),
-    providerId,
-    attempt: task?.attempt ?? 1,
-    duplicate: receipt?.duplicate === true,
-    receipt,
-    failure: task?.failure,
-    cancelReason: task?.cancelReason,
-    summary: task?.summary,
-    createdAt: submission?.createdAt ?? task?.createdAt ?? 0,
-    steps: buildSteps(submission, task, phase),
     task,
     submission,
+    sessionId,
+    phase,
+    steps: buildSteps(submission, task, phase),
     action,
-    actionCapability,
-    actionable: action !== undefined && isActionable(actionCapability),
+    actionable,
   };
+}
+
+function createdAtOf(view: TaskView): number {
+  return view.submission?.createdAt ?? view.task?.createdAt ?? 0;
 }
 
 /**
@@ -191,7 +150,7 @@ export function buildTaskViews(selectedSessionIds: readonly string[], data: Task
     if (submission.envelope.command.kind !== 'assign-task') continue;
     const task = taskForSubmission(submission, data);
     const view = toView(task, submission, data);
-    if (!view || !view.sessionId || !selected.has(view.sessionId)) continue;
+    if (!view || !selected.has(view.sessionId)) continue;
     if (task) coveredTaskIds.add(task.taskId);
     views.push(view);
   }
@@ -199,9 +158,9 @@ export function buildTaskViews(selectedSessionIds: readonly string[], data: Task
   for (const task of Object.values(data.tasks)) {
     if (coveredTaskIds.has(task.taskId)) continue;
     const view = toView(task, undefined, data);
-    if (!view || !view.sessionId || !selected.has(view.sessionId)) continue;
+    if (!view || !selected.has(view.sessionId)) continue;
     views.push(view);
   }
 
-  return views.sort((a, b) => a.createdAt - b.createdAt || a.key.localeCompare(b.key));
+  return views.sort((a, b) => createdAtOf(a) - createdAtOf(b) || a.key.localeCompare(b.key));
 }
