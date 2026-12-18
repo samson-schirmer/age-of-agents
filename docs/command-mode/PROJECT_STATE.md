@@ -42,11 +42,14 @@ Last updated: 2026-12-18 (Phase 2 playable demo RTS interactions complete locall
 - Fresh `npm run bench:gate`: `REGRESSION GATE: PASS` at 20 (13.17 FPS, 133.4 ms p95, lag p95 129 ms),
   100 (14.14 FPS, 133.2 ms, lag 123 ms) and 500 agents (11.33 FPS, 133.4 ms, lag 1255 ms, backlog 3834);
   peak server RSS 95.7/144.2/357.2 MB vs recorded baseline 83.8/142.3/353.0 MB. Absolute 60 FPS / 16.7 ms
-  at 20 agents and 150 ms lag p95 at 500 agents remain unmet and are disclosed.
+  at 20 agents and 150 ms lag p95 at 500 agents remain unmet and are disclosed. A re-run at the
+  review-fix commit also returned `REGRESSION GATE: PASS` (`evidence/bench-gate-fix.log`): 20/100/500
+  FPS 13.63/14.24/11.3, lag p95 116/127/1466 ms, peak server RSS 96.2/142.4/355.2 MB, backlog 4423;
+  the same absolute targets remain missed.
 - Root `npm run build`: exit 0 (client typecheck + Vite 848 modules; esbuild server bundle). Server
   workspace `tsc` still fails only on pre-existing `TS7006` at `packages/server/src/server.ts:304`.
 - Evidence logs are in the task evidence folder (not committed): `unit-tests.log`, `unit-repeats-10x.log`,
-  `full-e2e.log`, `rts-e2e-repeats-10x.log`, `visual-repeats-10x.log`, `bench-gate.log`, `build.log`,
+  `full-e2e.log`, `rts-e2e-repeats-10x.log`, `visual-repeats-10x.log`, `bench-gate.log`, `bench-gate-fix.log`, `build.log`,
   `server-typecheck.log`, `mutation.log`, `mutation-e2e.log`, `mutation-e2e-server.log`.
 
 ## Verified Phase 1 and 0B facts (unchanged)

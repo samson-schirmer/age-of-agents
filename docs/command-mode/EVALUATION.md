@@ -293,7 +293,7 @@ watchers, pending-question/permission flows, loopback-only binding and session-t
   `command-contracts.test.ts` extends resync-request validation for the optional `worldId`.
 - Repeated rounds: edited/new unit tests ran 10 rounds in a row with no retries (client 4 files / 30
   tests, server 3 files / 11 tests; 10/10 rounds passed). New RTS selection/command E2E specs (11 tests)
-  ran in 10 fresh rounds and passed 10/10; the visual spec ran with `--repeat-each=10` (40 tests, 1.4m)
+  ran in 10 fresh rounds and passed 10/10; the visual spec ran with `--repeat-each=10` (40 tests, 1.5m)
   and all passed. Logs: `evidence/unit-repeats-10x.log`, `evidence/rts-e2e-repeats-10x.log`,
   `evidence/visual-repeats-10x.log`.
 - Mutation checks against deliberately broken behavior failed as expected and passed after restore:
@@ -324,7 +324,10 @@ watchers, pending-question/permission flows, loopback-only binding and session-t
   within bounds). Duplicate/gap/resync counts were zero at all levels. Absolute target status is unchanged
   and honestly reported: 20-agent 60 FPS / 16.7 ms p95 missed (13.17 FPS / 133.4 ms), 500-agent 150 ms
   event-lag p95 missed (1255 ms) with 3834 backlog; 20/100-agent event lag p95 targets met (129/123 ms).
-  Log: `evidence/bench-gate.log`.
+  Log: `evidence/bench-gate.log`. Re-run at the review-fix commit (`evidence/bench-gate-fix.log`, same
+  machine/settings) also `REGRESSION GATE: PASS`: 20 agents 13.63 FPS / 133.3 ms p95 / lag p95 116 ms;
+  100 agents 14.24 FPS / 133.3 ms / 127 ms; 500 agents 11.3 FPS / 133.4 ms / lag p95 1466 ms with 4423
+  backlog; peak server RSS 96.2 / 142.4 / 355.2 MB. The same absolute targets remain missed.
 - Root `npm run build`: exit 0 (client typecheck + Vite 848 modules, esbuild server bundle). The server
   workspace `tsc` still fails only on the pre-existing `TS7006` at `packages/server/src/server.ts:304`;
   `evidence/server-typecheck.log`.
