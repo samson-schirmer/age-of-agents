@@ -26,6 +26,7 @@ export interface SelectionControllerOptions {
 
 interface DragState {
   pointerId: number;
+  pointerType: string;
   start: ScreenPoint;
   current: ScreenPoint;
   shift: boolean;
@@ -96,9 +97,10 @@ export class SelectionController {
   }
 
   private readonly onDown = (event: PointerEvent): void => {
-    if (event.button !== 0 || event.pointerType === 'touch') return;
+    if (event.button !== 0) return;
     this.drag = {
       pointerId: event.pointerId,
+      pointerType: event.pointerType,
       start: this.toCanvasPoint(event),
       current: this.toCanvasPoint(event),
       shift: event.shiftKey,
@@ -111,7 +113,7 @@ export class SelectionController {
     if (!drag || event.pointerId !== drag.pointerId) return;
     drag.current = this.toCanvasPoint(event);
     if (!drag.dragging && isDragGesture(drag.start, drag.current)) drag.dragging = true;
-    if (!drag.dragging) return;
+    if (!drag.dragging || drag.pointerType === 'touch') return;
     event.preventDefault();
     this.drawBox(normalizeBox(drag.start.x, drag.start.y, drag.current.x, drag.current.y));
   };
@@ -123,8 +125,11 @@ export class SelectionController {
     this.drag = undefined;
     this.hideBox();
     if (drag.dragging) {
-      this.suppressUntil = performance.now() + 120;
-      this.commitBoxSelection(drag);
+      // Touch drags pan the camera; only a tap selects on touch.
+      if (drag.pointerType !== 'touch') {
+        this.suppressUntil = performance.now() + 120;
+        this.commitBoxSelection(drag);
+      }
       return;
     }
     this.commitClick(drag);

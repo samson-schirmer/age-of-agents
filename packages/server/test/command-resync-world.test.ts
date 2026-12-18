@@ -59,6 +59,7 @@ describe('command resync world boundary', () => {
     const responses = events.slice(mark);
     expect(responses[0].kind).toBe('resync-snapshot');
     expect(responses[0].revision).toBe(first.revision);
+    expect((responses[0] as { reason?: string }).reason).toBe('history-gap');
     expect(responses.some((event) => event.kind === 'resync-delta')).toBe(false);
   });
 });

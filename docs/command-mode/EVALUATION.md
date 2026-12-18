@@ -266,7 +266,8 @@ watchers, pending-question/permission flows, loopback-only binding and session-t
   clicks clear them, and selection never mutates hero execution snapshots. Left drag draws a DOM selection
   box and selects units across wheel/button zoom and middle/right camera pan, including multiple heroes in
   one box; box drags suppress building taps. Shift-click and shift-box both extend the ordered
-  `selectedSessionIds` list with the first id as primary.
+  `selectedSessionIds` list with the first id as primary. Touch taps select while touch drags pan the
+  camera; arrow keys pan the camera as a trackpad alternative to middle/right drag.
 - Ctrl+1–9 assigns the current selection to control groups, 1–9 recalls them, and editable fields
   (`input`, `textarea`, `select`, `contenteditable`, textbox/combobox roles) and focus inside a
   `[role=dialog]` ignore game shortcuts and keep default browser handling; Ctrl+1–9, 1–9 and Escape
@@ -293,11 +294,12 @@ watchers, pending-question/permission flows, loopback-only binding and session-t
   New test files: `packages/client/tests/{selection,control-groups,command-store,command-capabilities,selection-controller}.test.ts`
   (32 tests) and `packages/server/test/{command-cli-args,command-resync-world}.test.ts` (4 tests);
   `command-contracts.test.ts` extends resync-request validation for the optional `worldId`.
-- Repeated rounds: edited/new unit tests ran 10 rounds in a row with no retries (client 4 files / 30
-  tests, server 3 files / 11 tests; 10/10 rounds passed). New RTS selection/command E2E specs (11 tests)
-  ran in 10 fresh rounds and passed 10/10; the visual spec ran with `--repeat-each=10` (40 tests, 1.5m)
-  and all passed. Logs: `evidence/unit-repeats-10x.log`, `evidence/rts-e2e-repeats-10x.log`,
-  `evidence/visual-repeats-10x.log`.
+- Repeated rounds at the initial proof head (18733a7): edited/new unit tests ran 10 rounds in a row
+  with no retries (client 4 files / 30 tests as they stood then; server 3 files / 11 tests; 10/10
+  rounds passed). New RTS selection/command E2E specs (11 tests) ran in 10 fresh rounds and passed
+  10/10; the visual spec ran with `--repeat-each=10` (40 tests, 1.5m) and all passed. Logs:
+  `evidence/unit-repeats-10x.log`, `evidence/rts-e2e-repeats-10x.log`, `evidence/visual-repeats-10x.log`.
+  Those logs predate the later QA-hardened heads; refreshed repeats are required before push.
 - Mutation checks against deliberately broken behavior failed as expected and passed after restore:
   empty box hit-testing, removed editable-target guard, observed→unsupported mapping, omitted `worldId`
   in resubscribe, CLI fail-first always succeeding, dropped validator `worldId`, and an unguarded

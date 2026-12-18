@@ -13,18 +13,18 @@ import {
   type CommandErrorMessage,
   type CommandEventMessage,
   type CommandId,
-  type CommandKind,
   type TaskId,
   type TaskSnapshot,
 } from '@agent-citadel/shared';
 import { useWorld } from '../store';
-import { pendingOutbox, useCommand, type SubmissionRecord } from '../command-store';
 import {
-  commandActionState,
-  describeAgentCapability,
-  findAgentForSession,
-  isActionable,
-} from './capabilities';
+  pendingOutbox,
+  submissionKind,
+  submissionTaskId,
+  useCommand,
+  type SubmissionRecord,
+} from '../command-store';
+import { commandActionState, describeAgentCapability, isActionable } from './capabilities';
 
 type TransportSend = (message: ClientCommandMessage | ClientCommandSubscribeMessage) => void;
 
@@ -63,7 +63,7 @@ function sendCommand(envelope: CommandEnvelopeV1): void {
 
 function dispatch(submission: SubmissionRecord): void {
   useCommand.getState().enqueueSubmission(submission);
-  if (submission.envelope) sendCommand(submission.envelope);
+  sendCommand(submission.envelope);
 }
 
 /** Called from ws.ts when the world socket opens: subscribe and await resync before resending. */
@@ -86,8 +86,9 @@ export function handleSocketClose(): void {
 
 export function handleCommandSocketMessage(message: CommandEventMessage | CommandErrorMessage): void {
   if (message.type === COMMAND_EVENT_MESSAGE_TYPE) {
-    const event = useCommand.getState().applyEvent(message.event);
-    if (event?.kind === 'resync-snapshot' || event?.kind === 'resync-delta') flushPendingOutbox();
+    const { event } = message;
+    useCommand.getState().applyEvent(event);
+    if (event.kind === 'resync-snapshot' || event.kind === 'resync-delta') flushPendingOutbox();
     return;
   }
   useCommand.getState().applyError(message.errors, message.commandId);
@@ -101,14 +102,12 @@ export function handleCommandSocketMessage(message: CommandEventMessage | Comman
  */
 export function flushPendingOutbox(): void {
   if (!transport) return;
-  for (const submission of pendingOutbox(useCommand.getState())) {
-    if (submission.envelope) transport({ type: 'command', command: submission.envelope });
-  }
+  for (const submission of pendingOutbox(useCommand.getState())) sendCommand(submission.envelope);
 }
 
 export interface AssignResult {
   commandIds: CommandId[];
-  skipped: { sessionId: string; reason: 'observed' | 'unsupported' | 'unknown' }[];
+  skipped: { sessionId: string; reason: 'observed' | 'unsupported' }[];
 }
 
 /** Assigns one instruction to every selected unit whose provider supports assign-task. */
@@ -127,62 +126,61 @@ export function assignTaskToSelection(rawPrompt: string): AssignResult {
       result.skipped.push({ sessionId, reason: 'observed' });
       continue;
     }
-    if (!isActionable(action)) {
+    const agentId = capability.agentId;
+    if (!isActionable(action) || agentId === undefined) {
       result.skipped.push({ sessionId, reason: 'unsupported' });
       continue;
     }
-    const agent = findAgentForSession(sessionId, command.agents);
-    if (!agent) {
-      result.skipped.push({ sessionId, reason: 'unknown' });
-      continue;
-    }
-    const debounceKey = `${agent.agentId}\u0000${prompt}`;
+    const debounceKey = `${agentId}\u0000${prompt}`;
     const recent = recentAssign.get(debounceKey);
     if (recent && now - recent.at < ASSIGN_DEBOUNCE_MS) {
       result.commandIds.push(recent.commandId);
       continue;
     }
-    const pendingSame = Object.values(command.submissions).find(
-      (sub) =>
-        sub.kind === 'assign-task' &&
-        sub.transportPending &&
-        sub.agentId === agent.agentId &&
-        sub.prompt === prompt,
-    );
+    const pendingSame = Object.values(command.submissions).find((sub) => {
+      if (!sub.transportPending) return false;
+      const pendingCommand = sub.envelope.command;
+      return (
+        pendingCommand.kind === 'assign-task' &&
+        pendingCommand.agentId === agentId &&
+        pendingCommand.instruction.prompt === prompt
+      );
+    });
     if (pendingSame) {
-      result.commandIds.push(pendingSame.commandId);
+      result.commandIds.push(pendingSame.envelope.commandId);
       continue;
     }
     const commandId = newCommandId();
     const envelope = buildEnvelope(commandId, {
       kind: 'assign-task',
-      agentId: asAgentId(agent.agentId),
+      agentId: asAgentId(agentId),
       instruction: { prompt },
     });
     recentAssign.set(debounceKey, { at: now, commandId });
     dispatch({
-      commandId,
-      kind: 'assign-task',
-      prompt,
-      agentId: agent.agentId,
+      envelope,
       sessionId,
-      issuedAt: envelope.issuedAt,
       createdAt: now,
       transportPending: true,
-      envelope,
     });
     result.commandIds.push(commandId);
   }
   return result;
 }
 
-function activePending(kind: CommandKind, taskId: TaskId): SubmissionRecord | undefined {
+function activePending(kind: TaskCommandKind, taskId: TaskId): SubmissionRecord | undefined {
   return Object.values(useCommand.getState().submissions).find(
-    (sub) => sub.kind === kind && sub.transportPending && sub.taskId === taskId,
+    (sub) =>
+      sub.transportPending && submissionKind(sub) === kind && submissionTaskId(sub) === taskId,
   );
 }
 
-type TaskCommandKind = Extract<CommandKind, 'cancel-task' | 'retry-task'>;
+export const TASK_COMMAND_KINDS = ['cancel-task', 'retry-task'] as const;
+export type TaskCommandKind = (typeof TASK_COMMAND_KINDS)[number];
+
+export function taskActionFor(task: TaskSnapshot): TaskCommandKind | undefined {
+  return TASK_COMMAND_KINDS.find((kind) => TASK_COMMAND_SPECS[kind].allowed(task));
+}
 
 interface TaskCommandSpec {
   allowed(task: TaskSnapshot): boolean;
@@ -209,7 +207,7 @@ const TASK_COMMAND_SPECS: Record<TaskCommandKind, TaskCommandSpec> = {
   },
 };
 
-function taskCommand(kind: TaskCommandKind, taskId: TaskId): CommandId | undefined {
+export function taskCommand(kind: TaskCommandKind, taskId: TaskId): CommandId | undefined {
   const state = useCommand.getState();
   const task: TaskSnapshot | undefined = state.tasks[taskId];
   if (!task) return undefined;
@@ -217,30 +215,15 @@ function taskCommand(kind: TaskCommandKind, taskId: TaskId): CommandId | undefin
   if (!spec.allowed(task)) return undefined;
   if (!isActionable(commandActionState(task.providerId, state.providers, kind))) return undefined;
   const pending = activePending(kind, taskId);
-  if (pending) return pending.commandId;
-  const commandId = newCommandId();
-  const envelope = buildEnvelope(commandId, spec.body(task));
+  if (pending) return pending.envelope.commandId;
+  const envelope = buildEnvelope(newCommandId(), spec.body(task));
   dispatch({
-    commandId,
-    kind,
-    agentId: task.agentId,
+    envelope,
     sessionId: state.agents[task.agentId]?.observedSessionId,
-    taskId,
-    runId: task.runId,
-    issuedAt: envelope.issuedAt,
     createdAt: Date.now(),
     transportPending: true,
-    envelope,
   });
-  return commandId;
-}
-
-export function cancelTaskCommand(taskId: TaskId): CommandId | undefined {
-  return taskCommand('cancel-task', taskId);
-}
-
-export function retryTaskCommand(taskId: TaskId): CommandId | undefined {
-  return taskCommand('retry-task', taskId);
+  return envelope.commandId;
 }
 
 /** Test-only reset of the transport binding and click debounce. */

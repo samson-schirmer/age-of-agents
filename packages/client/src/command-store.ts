@@ -1,6 +1,5 @@
 import { create } from 'zustand';
 import {
-  validateCommandEvent,
   type AgentIdentity,
   type CommandEnvelopeV1,
   type CommandEventV1,
@@ -16,15 +15,10 @@ import {
 } from '@agent-citadel/shared';
 
 export interface SubmissionRecord {
-  commandId: CommandId;
-  kind: CommandKind;
-  prompt?: string;
-  agentId?: string;
+  /** Exact envelope reused when reconnecting, so idempotency keeps one task/run. */
+  envelope: CommandEnvelopeV1;
   /** Observed session id this command belongs to, when known at submission time. */
   sessionId?: string;
-  taskId?: TaskId;
-  runId?: string;
-  issuedAt: string;
   createdAt: number;
   /** True until a receipt, task event or resync confirms the command reached the server. */
   transportPending: boolean;
@@ -32,8 +26,29 @@ export interface SubmissionRecord {
   rejectionCode?: CommandReceiptCode;
   rejectedReason?: string;
   reconciledFromResync?: boolean;
-  /** Exact envelope reused when reconnecting, so idempotency keeps one task/run. */
-  envelope?: CommandEnvelopeV1;
+}
+
+export function submissionCommandId(submission: SubmissionRecord): CommandId {
+  return submission.envelope.commandId;
+}
+
+export function submissionKind(submission: SubmissionRecord): CommandKind {
+  return submission.envelope.command.kind;
+}
+
+export function submissionPrompt(submission: SubmissionRecord): string | undefined {
+  const command = submission.envelope.command;
+  return command.kind === 'assign-task' ? command.instruction.prompt : undefined;
+}
+
+export function submissionAgentId(submission: SubmissionRecord): string | undefined {
+  const command = submission.envelope.command;
+  return command.kind === 'assign-task' ? command.agentId : undefined;
+}
+
+export function submissionTaskId(submission: SubmissionRecord): TaskId | undefined {
+  const command = submission.envelope.command;
+  return command.kind === 'cancel-task' || command.kind === 'retry-task' ? command.taskId : undefined;
 }
 
 export interface CommandErrorRecord {
@@ -76,12 +91,12 @@ export function createInitialCommandState(): CommandStateData {
 function trimSubmissions(submissions: Record<string, SubmissionRecord>): Record<string, SubmissionRecord> {
   const entries = Object.values(submissions);
   if (entries.length <= MAX_SUBMISSIONS) return submissions;
-  entries.sort((a, b) => a.createdAt - b.createdAt || a.commandId.localeCompare(b.commandId));
+  entries.sort((a, b) => a.createdAt - b.createdAt || submissionCommandId(a).localeCompare(submissionCommandId(b)));
   const recent = new Set(entries.slice(-MAX_SUBMISSIONS));
   return Object.fromEntries(
     entries
       .filter((entry) => recent.has(entry) || entry.transportPending)
-      .map((entry) => [entry.commandId, entry]),
+      .map((entry) => [submissionCommandId(entry), entry]),
   );
 }
 
@@ -109,7 +124,8 @@ export function addCommandError(
 }
 
 export function recordSubmissionInState(data: CommandStateData, submission: SubmissionRecord): CommandStateData {
-  const submissions = trimSubmissions({ ...data.submissions, [submission.commandId]: submission });
+  const commandId = submissionCommandId(submission);
+  const submissions = trimSubmissions({ ...data.submissions, [commandId]: submission });
   return { ...data, submissions };
 }
 
@@ -127,12 +143,11 @@ function reconcileSubmissionForTask(
 ): Record<string, SubmissionRecord> {
   let next = submissions;
   for (const submission of Object.values(next)) {
-    if (!taskReferencesCommand(task, submission.commandId)) continue;
-    if (!submission.transportPending && submission.taskId === task.taskId && submission.runId === task.runId) continue;
-    next = withSubmission(next, submission.commandId, {
+    const commandId = submissionCommandId(submission);
+    if (!taskReferencesCommand(task, commandId)) continue;
+    if (!submission.transportPending && (submission.reconciledFromResync || submission.receipt?.accepted)) continue;
+    next = withSubmission(next, commandId, {
       transportPending: false,
-      taskId: task.taskId,
-      runId: task.runId,
       ...(submission.receipt ? {} : { reconciledFromResync: submission.reconciledFromResync ?? true }),
     });
   }
@@ -185,14 +200,20 @@ function applyDeltaEvent(data: CommandStateData, event: CommandEventV1): Command
 function reduceSnapshot(data: CommandStateData, event: Extract<CommandEventV1, { kind: 'resync-snapshot' }>): CommandStateData {
   const state = event.state;
   const sameWorld = data.worldId === undefined || data.worldId === state.worldId;
+  const tasks = Object.fromEntries(state.tasks.map((task) => [task.taskId, task]));
+  const agents = Object.fromEntries(state.agents.map((agent) => [agent.agentId, agent]));
   let submissions: Record<string, SubmissionRecord>;
-  if (!sameWorld) {
+  if (sameWorld) {
+    submissions = data.submissions;
+    for (const task of state.tasks) submissions = reconcileSubmissionForTask(submissions, task);
+  } else {
     // A restarted server is a new world: stale tasks and acknowledged history do
     // not carry over, and an unacknowledged command is not retried automatically.
     submissions = {};
     for (const sub of Object.values(data.submissions)) {
       if (!sub.transportPending) continue;
-      submissions[sub.commandId] = {
+      const commandId = submissionCommandId(sub);
+      submissions[commandId] = {
         ...sub,
         transportPending: false,
         rejectionCode: 'provider-error',
@@ -200,13 +221,6 @@ function reduceSnapshot(data: CommandStateData, event: Extract<CommandEventV1, {
         reconciledFromResync: true,
       };
     }
-  } else {
-    submissions = data.submissions;
-  }
-  const tasks = Object.fromEntries(state.tasks.map((task) => [task.taskId, task]));
-  const agents = Object.fromEntries(state.agents.map((agent) => [agent.agentId, agent]));
-  if (sameWorld) {
-    for (const task of state.tasks) submissions = reconcileSubmissionForTask(submissions, task);
   }
   return {
     ...data,
@@ -234,7 +248,7 @@ export function reduceCommandEvent(data: CommandStateData, event: CommandEventV1
 interface CommandStore extends CommandStateData {
   setConnected(connected: boolean): void;
   enqueueSubmission(submission: SubmissionRecord): void;
-  applyEvent(raw: unknown): CommandEventV1 | undefined;
+  applyEvent(event: CommandEventV1): void;
   applyError(errors: string[], commandId?: string): void;
   reset(): void;
 }
@@ -244,15 +258,7 @@ export const useCommand = create<CommandStore>((set) => ({
   setConnected: (connected) => set({ connected }),
   enqueueSubmission: (submission) =>
     set((state) => recordSubmissionInState(state, submission)),
-  applyEvent: (raw) => {
-    const check = validateCommandEvent(raw);
-    if (!check.ok) {
-      set((state) => addCommandError(state, [`Invalid command event: ${check.errors[0] ?? 'rejected'}`]));
-      return undefined;
-    }
-    set((state) => reduceCommandEvent(state, check.value));
-    return check.value;
-  },
+  applyEvent: (event) => set((state) => reduceCommandEvent(state, event)),
   applyError: (errors, commandId) =>
     set((state) => {
       let next = addCommandError(state, errors, commandId);
@@ -275,5 +281,5 @@ export const useCommand = create<CommandStore>((set) => ({
 export function pendingOutbox(data: CommandStateData): SubmissionRecord[] {
   return Object.values(data.submissions)
     .filter((sub) => sub.transportPending)
-    .sort((a, b) => a.createdAt - b.createdAt || a.commandId.localeCompare(b.commandId));
+    .sort((a, b) => a.createdAt - b.createdAt || submissionCommandId(a).localeCompare(submissionCommandId(b)));
 }

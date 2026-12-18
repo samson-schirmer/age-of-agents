@@ -29,7 +29,7 @@ beforeEach(() => {
 describe('control groups 1-9', () => {
   it('Ctrl+1 assignment stores the selection and digit recall restores its live members', () => {
     useWorld.getState().setSelection(['h1', 'h2']);
-    useWorld.getState().assignControlGroup(1, ['h1', 'h2']);
+    useWorld.getState().assignControlGroup(1);
     useWorld.getState().select('h3');
     expect(useWorld.getState().selectedSessionIds).toEqual(['h3']);
 
@@ -49,7 +49,8 @@ describe('control groups 1-9', () => {
   });
 
   it('filters dead heroes from groups before recall', () => {
-    useWorld.getState().assignControlGroup(3, ['h1', 'h2']);
+    useWorld.getState().setSelection(['h1', 'h2']);
+    useWorld.getState().assignControlGroup(3);
     useWorld.getState().apply({ type: 'hero-removed', sessionId: 'h1' });
     expect(useWorld.getState().controlGroups[3]).toEqual(['h2']);
     useWorld.getState().recallControlGroup(3);

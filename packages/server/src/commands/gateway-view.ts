@@ -47,6 +47,7 @@ export interface ResyncViewInput {
   deltaHistory: readonly CommandDeltaEvent[];
   state: () => CommandStateSnapshot;
   sinceRevision?: number;
+  requestedWorldId?: WorldId;
   reason: 'connect' | 'request';
 }
 
@@ -59,8 +60,9 @@ export interface ResyncViewResult {
 
 /** Serves a continuous delta when retained history covers `sinceRevision`, otherwise a full snapshot. */
 export function buildResyncResponse(input: ResyncViewInput): ResyncViewResult {
-  const { worldId, revision, seq, at, deltaHistory, sinceRevision, reason } = input;
-  if (sinceRevision !== undefined) {
+  const { worldId, revision, seq, at, deltaHistory, sinceRevision, requestedWorldId, reason } = input;
+  const worldMatches = requestedWorldId === undefined || requestedWorldId === worldId;
+  if (worldMatches && sinceRevision !== undefined) {
     const oldest = deltaHistory[0]?.revision;
     const validSince = Number.isInteger(sinceRevision) && sinceRevision >= 0;
     const continuous =

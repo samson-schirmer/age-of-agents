@@ -347,14 +347,13 @@ export async function startServer(opts: StartServerOptions): Promise<RunningServ
             sendCommandError(socket, request.errors);
           } else {
             commandSubscribers.add(socket);
-            // A restarted server is a new world; a revision from the previous
-            // world must not be matched against the fresh delta history.
-            const sameWorld =
-              request.value.worldId === undefined ||
-              request.value.worldId === commandGateway.state().worldId;
-            const sinceRevision = sameWorld ? request.value.sinceRevision : undefined;
-            const reason = request.value.kind === 'subscribe' && sinceRevision === undefined ? 'connect' : 'request';
-            sendCommandEvent(socket, commandGateway.resync(sinceRevision, reason));
+            sendCommandEvent(
+              socket,
+              commandGateway.resync(
+                request.value,
+                request.value.kind === 'subscribe' && request.value.sinceRevision === undefined ? 'connect' : 'request',
+              ),
+            );
           }
         } else if (msg.type === 'command') {
           const check = validateClientCommandMessage(msg);

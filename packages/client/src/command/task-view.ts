@@ -1,18 +1,22 @@
-import {
-  canRetryTask,
-  isTerminalTaskState,
-  type CommandKind,
-  type CommandReceipt,
-  type ExecutionMode,
-  type TaskId,
-  type TaskSnapshot,
+import type {
+  CommandKind,
+  CommandReceipt,
+  ExecutionMode,
+  TaskId,
+  TaskSnapshot,
 } from '@agent-citadel/shared';
 import {
+  submissionAgentId,
+  submissionCommandId,
+  submissionKind,
+  submissionPrompt,
+  submissionTaskId,
   taskReferencesCommand,
   type CommandStateData,
   type SubmissionRecord,
 } from '../command-store';
 import { commandActionState, isActionable, type CapabilityCategory } from './capabilities';
+import { taskActionFor, type TaskCommandKind } from './command-client';
 
 export type TaskPhase =
   | 'pending'
@@ -23,8 +27,6 @@ export type TaskPhase =
   | 'failed'
   | 'cancelled'
   | 'rejected';
-
-export type TaskAction = 'cancel' | 'retry';
 
 export interface PhaseStep {
   phase: TaskPhase;
@@ -56,13 +58,15 @@ export interface TaskView {
   steps: PhaseStep[];
   task?: TaskSnapshot;
   submission?: SubmissionRecord;
-  action?: TaskAction;
+  action?: TaskCommandKind;
   actionCapability: CapabilityCategory;
+  actionable: boolean;
 }
 
 function taskForSubmission(submission: SubmissionRecord, data: TaskViewData): TaskSnapshot | undefined {
-  if (submission.taskId && data.tasks[submission.taskId]) return data.tasks[submission.taskId];
-  return Object.values(data.tasks).find((task) => taskReferencesCommand(task, submission.commandId));
+  const taskId = submissionTaskId(submission);
+  if (taskId && data.tasks[taskId]) return data.tasks[taskId];
+  return Object.values(data.tasks).find((task) => taskReferencesCommand(task, submissionCommandId(submission)));
 }
 
 function phaseFor(submission: SubmissionRecord | undefined, task: TaskSnapshot | undefined): TaskPhase {
@@ -122,37 +126,30 @@ function buildSteps(
   return steps;
 }
 
-function taskAction(task: TaskSnapshot): TaskAction | undefined {
-  if (!isTerminalTaskState(task.state)) return 'cancel';
-  if (canRetryTask(task.state)) return 'retry';
-  return undefined;
-}
-
 function toView(
   task: TaskSnapshot | undefined,
   submission: SubmissionRecord | undefined,
   data: TaskViewData,
 ): TaskView | undefined {
-  const key = task?.taskId ?? submission?.commandId;
+  const commandId = submission ? submissionCommandId(submission) : undefined;
+  const key = task?.taskId ?? commandId;
   if (!key) return undefined;
   const sessionId = submission?.sessionId ?? (task ? data.agents[task.agentId]?.observedSessionId : undefined);
   if (!sessionId) return undefined;
-  const providerId = task?.providerId ??
-    (submission?.agentId ? data.agents[submission.agentId]?.providerId : undefined);
+  const submissionAgent = submission ? submissionAgentId(submission) : undefined;
+  const providerId = task?.providerId ?? (submissionAgent ? data.agents[submissionAgent]?.providerId : undefined);
   const phase = phaseFor(submission, task);
-  const action = task ? taskAction(task) : undefined;
-  const actionCapability = action
-    ? commandActionState(providerId, data.providers, action === 'cancel' ? 'cancel-task' : 'retry-task')
-    : 'unsupported';
+  const action = task ? taskActionFor(task) : undefined;
+  const actionCapability = action ? commandActionState(providerId, data.providers, action) : 'unsupported';
   return {
     key,
-    commandId: submission?.commandId ?? task?.createdByCommandId,
+    commandId: commandId ?? task?.createdByCommandId,
     taskId: task?.taskId,
-    runId: task?.runId ?? submission?.runId,
-    kind: submission?.kind ?? 'assign-task',
-    prompt: submission?.prompt ?? task?.prompt ?? '',
+    runId: task?.runId,
+    kind: submission ? submissionKind(submission) : 'assign-task',
+    prompt: (submission ? submissionPrompt(submission) : undefined) ?? task?.prompt ?? '',
     sessionId,
-    agentId: task?.agentId ?? submission?.agentId,
+    agentId: task?.agentId ?? submissionAgent,
     phase,
     // Before the first task event there is no task snapshot yet; the
     // provider descriptor still tells the panel this is a simulated run.
@@ -170,15 +167,8 @@ function toView(
     submission,
     action,
     actionCapability,
+    actionable: action !== undefined && isActionable(actionCapability),
   };
-}
-
-export function cancelAllowed(view: TaskView): boolean {
-  return view.action === 'cancel' && isActionable(view.actionCapability);
-}
-
-export function retryAllowed(view: TaskView): boolean {
-  return view.action === 'retry' && isActionable(view.actionCapability);
 }
 
 /**
@@ -193,7 +183,7 @@ export function buildTaskViews(selectedSessionIds: readonly string[], data: Task
   const coveredTaskIds = new Set<string>();
 
   for (const submission of Object.values(data.submissions)) {
-    if (submission.kind !== 'assign-task') continue;
+    if (submissionKind(submission) !== 'assign-task') continue;
     const task = taskForSubmission(submission, data);
     const view = toView(task, submission, data);
     if (!view || !view.sessionId || !selected.has(view.sessionId)) continue;

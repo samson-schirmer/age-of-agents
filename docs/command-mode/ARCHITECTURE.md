@@ -121,6 +121,7 @@ server orchestration; client depends on shared contracts and a renderer-independ
   and on `window` (capture phase) for move/up. It draws a DOM `.selection-box` overlay in the canvas host,
   so box feedback works without the Pixi ticker (including `?eval=frozen` visual captures). Left drag is
   selection, so the viewport's drag plugin is restricted to middle/right buttons; wheel zoom is unchanged.
+  Touch taps select (touch drags pan the camera) and arrow keys pan the camera for trackpad users.
   Clicks hit-test nearest live unit screen points (peons map to their parent session), shift-click toggles
   membership, empty terrain/`Escape`/Clear selection clears indicators and summaries. Selection lives in
   `useWorld` (`selectedSessionIds` with the first id as primary, and `controlGroups`) and is pruned on
@@ -138,15 +139,17 @@ server orchestration; client depends on shared contracts and a renderer-independ
   contextual badges, selected chips, disabled controls with reasons for unsupported/observed units, and
   the visible simulated-execution labels. Observation mode remains monitoring-only and has no simulation
   banner.
-- **Command ledger and transport**: `command-store.ts` keeps a bounded client-side ledger keyed by
-  `commandId` from validated `command-event` messages (receipts, task states, agent registrations,
-  resync snapshots/deltas) with errors bounded separately; command socket messages are narrowed with
-  the shared contract constants and a `command-error` carrying a `commandId` drops that submission from
-  the pending outbox. `command-client.ts` subscribes on socket open,
-  sends versioned envelopes, debounces identical quick clicks (300 ms) and reuses pending identical
-  assignments; no terminal state is invented. Reconnect sends `sinceRevision` with the last `worldId`;
-  the server only serves a delta when the world matches, otherwise a full snapshot (a restarted server is
-  a new world and stale tasks/acknowledged history do not carry over). Still-pending submissions are
+- **Command ledger and transport**: `ws.ts` narrows shared command socket messages with the contract
+  constants and validates `command-event` payloads once at the wire; `command-store.ts` keeps a bounded
+  client-side ledger keyed by `commandId` (receipts, task states, agent registrations, resync
+  snapshots/deltas) with errors bounded separately, applying typed events through a plain reducer.
+  A `command-error` carrying a `commandId` drops that submission from the pending outbox.
+  `command-client.ts` subscribes on socket open, sends versioned envelopes, debounces identical quick
+  clicks (300 ms) and reuses pending identical assignments; submissions store one required envelope as
+  the source of command id/kind/payload. No terminal state is invented. Reconnect sends `sinceRevision`
+  with the last `worldId`; `CommandGateway.resync` serves a delta only when the world matches and
+  otherwise a full snapshot (a restarted server is a new world and stale tasks/acknowledged history do
+  not carry over). Still-pending submissions are
   resent with the identical envelope/`commandId` after resync so server idempotency keeps one task/run.
   `task-view.ts` builds ordered pending → acknowledged → queued → running → terminal steps and attach
   cancel/retry actions only when capability and task state allow.

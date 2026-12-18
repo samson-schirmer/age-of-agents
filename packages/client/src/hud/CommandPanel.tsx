@@ -2,62 +2,57 @@ import { useMemo, useState, type FormEvent } from 'react';
 import { isSimulatedExecution } from '@agent-citadel/shared';
 import { useWorld } from '../store';
 import { useCommand } from '../command-store';
-import { assignTaskToSelection, cancelTaskCommand, retryTaskCommand } from '../command/command-client';
-import {
-  buildTaskViews,
-  cancelAllowed,
-  retryAllowed,
-  type TaskPhase,
-  type TaskView,
-} from '../command/task-view';
+import { assignTaskToSelection, taskCommand, type TaskCommandKind } from '../command/command-client';
+import { buildTaskViews, type TaskPhase, type TaskView } from '../command/task-view';
 import { describeAgentCapability, isActionable, type CapabilityCategory } from '../command/capabilities';
 import { useUi, type UiStrings } from '../i18n';
+import { clip } from '../util';
+
+const CAPABILITY_LABEL: Record<CapabilityCategory, (t: UiStrings) => string> = {
+  managed: (t) => t.commandCapabilityManaged,
+  'demo-only': (t) => t.commandCapabilityDemo,
+  observed: (t) => t.commandCapabilityObserved,
+  unsupported: (t) => t.commandCapabilityUnsupported,
+};
+
+const CAPABILITY_HINT: Record<CapabilityCategory, (t: UiStrings) => string> = {
+  managed: (t) => t.commandHintManaged,
+  'demo-only': (t) => t.commandHintDemo,
+  observed: (t) => t.commandHintObserved,
+  unsupported: (t) => t.commandHintUnsupported,
+};
+
+const PHASE_LABEL: Record<TaskPhase, (t: UiStrings) => string> = {
+  pending: (t) => t.commandPhasePending,
+  acknowledged: (t) => t.commandPhaseAcknowledged,
+  queued: (t) => t.commandPhaseQueued,
+  running: (t) => t.commandPhaseRunning,
+  completed: (t) => t.commandPhaseCompleted,
+  failed: (t) => t.commandPhaseFailed,
+  cancelled: (t) => t.commandPhaseCancelled,
+  rejected: (t) => t.commandPhaseRejected,
+};
+
+const TASK_ACTION_LABEL: Record<TaskCommandKind, (t: UiStrings) => string> = {
+  'cancel-task': (t) => t.commandCancel,
+  'retry-task': (t) => t.commandRetry,
+};
+
+const TASK_ACTION_TEST_ID: Record<TaskCommandKind, string> = {
+  'cancel-task': 'cancel-button',
+  'retry-task': 'retry-button',
+};
 
 function capabilityLabel(category: CapabilityCategory, t: UiStrings): string {
-  switch (category) {
-    case 'managed':
-      return t.commandCapabilityManaged;
-    case 'demo-only':
-      return t.commandCapabilityDemo;
-    case 'observed':
-      return t.commandCapabilityObserved;
-    default:
-      return t.commandCapabilityUnsupported;
-  }
+  return CAPABILITY_LABEL[category](t);
 }
 
 function capabilityHint(category: CapabilityCategory, t: UiStrings): string {
-  switch (category) {
-    case 'managed':
-      return t.commandHintManaged;
-    case 'demo-only':
-      return t.commandHintDemo;
-    case 'observed':
-      return t.commandHintObserved;
-    default:
-      return t.commandHintUnsupported;
-  }
+  return CAPABILITY_HINT[category](t);
 }
 
 function phaseLabel(phase: TaskPhase, t: UiStrings): string {
-  switch (phase) {
-    case 'pending':
-      return t.commandPhasePending;
-    case 'acknowledged':
-      return t.commandPhaseAcknowledged;
-    case 'queued':
-      return t.commandPhaseQueued;
-    case 'running':
-      return t.commandPhaseRunning;
-    case 'completed':
-      return t.commandPhaseCompleted;
-    case 'failed':
-      return t.commandPhaseFailed;
-    case 'cancelled':
-      return t.commandPhaseCancelled;
-    default:
-      return t.commandPhaseRejected;
-  }
+  return PHASE_LABEL[phase](t);
 }
 
 /** Contextual command panel for the current selection (hidden when nothing is selected). */
@@ -234,8 +229,12 @@ function TaskRow({ view, t, connected }: { view: TaskView; t: UiStrings; connect
   const agentTitle = useWorld((s) => (view.sessionId ? s.heroes[view.sessionId]?.title : undefined)) ?? view.agentId ?? '';
   const action = view.action;
   const actionTaskId = view.taskId;
-  const actionable = action === 'cancel' ? cancelAllowed(view) : action === 'retry' ? retryAllowed(view) : false;
-  const actionLabel = action === 'cancel' ? t.commandCancel : t.commandRetry;
+  const actionable = view.actionable;
+  const actionLabel = action ? TASK_ACTION_LABEL[action](t) : '';
+  const actionTestId = action ? TASK_ACTION_TEST_ID[action] : undefined;
+  const runAction = () => {
+    if (action && actionTaskId) taskCommand(action, actionTaskId);
+  };
   return (
     <div
       className={`command-task command-task--${view.phase}`}
@@ -304,13 +303,11 @@ function TaskRow({ view, t, connected }: { view: TaskView; t: UiStrings; connect
           <button
             type="button"
             className="ghost"
-            data-testid={action === 'cancel' ? 'cancel-button' : 'retry-button'}
+            data-testid={actionTestId}
             data-capability={view.actionCapability}
             disabled={!actionable}
             title={actionable ? actionLabel : t.commandHintUnsupported}
-            onClick={() =>
-              action === 'cancel' ? cancelTaskCommand(actionTaskId) : retryTaskCommand(actionTaskId)
-            }
+            onClick={runAction}
           >
             {actionable ? actionLabel : t.commandCapabilityUnsupported}
           </button>
@@ -318,8 +315,4 @@ function TaskRow({ view, t, connected }: { view: TaskView; t: UiStrings; connect
       )}
     </div>
   );
-}
-
-function clip(text: string, max: number): string {
-  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }

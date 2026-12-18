@@ -20,7 +20,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /** Narrows the shared command wire messages; malformed payloads become typed errors. */
-function parseCommandSocketMessage(raw: Record<string, unknown>): CommandEventMessage | CommandErrorMessage | undefined {
+export function parseCommandSocketMessage(raw: Record<string, unknown>): CommandEventMessage | CommandErrorMessage | undefined {
   if (raw.type === COMMAND_EVENT_MESSAGE_TYPE) {
     const checked = validateCommandEvent(raw.event);
     if (checked.ok) return { type: COMMAND_EVENT_MESSAGE_TYPE, event: checked.value };

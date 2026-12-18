@@ -949,8 +949,13 @@ export class CommandGateway {
   /**
    * Returns a full snapshot for a fresh or stale subscriber, or a delta with
    * every retained event after `sinceRevision` when history is continuous.
+   * A world mismatch always yields a full snapshot rather than replaying
+   * another world's retained delta history.
    */
-  resync(sinceRevision?: number, reason: 'connect' | 'request' = 'request'): CommandEventV1 {
+  resync(
+    request: { sinceRevision?: number; worldId?: WorldId } = {},
+    reason: 'connect' | 'request' = 'request',
+  ): CommandEventV1 {
     const result = buildResyncResponse({
       worldId: this.worldId,
       revision: this.revision,
@@ -958,7 +963,8 @@ export class CommandGateway {
       at: this.now(),
       deltaHistory: this.deltaHistory,
       state: () => this.state(),
-      ...(sinceRevision !== undefined ? { sinceRevision } : {}),
+      ...(request.sinceRevision !== undefined ? { sinceRevision: request.sinceRevision } : {}),
+      ...(request.worldId !== undefined ? { requestedWorldId: request.worldId } : {}),
       reason,
     });
     this.emitTelemetry(result.telemetry);

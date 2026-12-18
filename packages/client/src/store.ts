@@ -50,7 +50,7 @@ interface WorldStore {
   toggleSelect(sessionId: string): void;
   setSelection(ids: string[]): void;
   clearSelection(): void;
-  assignControlGroup(group: number, ids?: string[]): boolean;
+  assignControlGroup(group: number): boolean;
   recallControlGroup(group: number): boolean;
   selectBuilding(buildingId?: string): void;
   setAutofollow(on: boolean): void;
@@ -115,7 +115,7 @@ function addNotif(list: Notification[], n: Notification | null, now: number): No
   return [...list, n].slice(-MAX_VISIBLE);
 }
 
-export const useWorld = create<WorldStore>((set) => ({
+export const useWorld = create<WorldStore>((set, get) => ({
   connected: false,
   heroes: {},
   peons: {},
@@ -156,37 +156,31 @@ export const useWorld = create<WorldStore>((set) => ({
     })),
   clearSelection: () =>
     set({ selectedSessionIds: EMPTY_IDS, selectedBuildingId: undefined, autofollow: false }),
-  assignControlGroup: (group, ids) => {
-    let changed = false;
-    set((s) => {
-      if (!Number.isInteger(group) || group < 1 || group > 9) return s;
-      const members = dedupeExisting(ids ?? s.selectedSessionIds, s.heroes);
-      if (members.length === 0) return s;
-      const existing = s.controlGroups[group];
-      if (
-        existing &&
-        existing.length === members.length &&
-        existing.every((id, index) => id === members[index])
-      ) {
-        return s;
-      }
-      changed = true;
-      return { controlGroups: { ...s.controlGroups, [group]: members } };
-    });
-    return changed;
+  assignControlGroup: (group) => {
+    if (!Number.isInteger(group) || group < 1 || group > 9) return false;
+    const state = get();
+    const members = dedupeExisting(state.selectedSessionIds, state.heroes);
+    if (members.length === 0) return false;
+    const existing = state.controlGroups[group];
+    if (
+      existing &&
+      existing.length === members.length &&
+      existing.every((id, index) => id === members[index])
+    ) {
+      return false;
+    }
+    set({ controlGroups: { ...state.controlGroups, [group]: members } });
+    return true;
   },
   recallControlGroup: (group) => {
-    let changed = false;
-    set((s) => {
-      const selection = normalizeSelection(s, s.controlGroups[group] ?? []);
-      if (selection.selectedSessionIds.length === 0) return s;
-      changed = true;
-      return {
-        ...selection,
-        selectedBuildingId: undefined,
-      };
+    const state = get();
+    const selection = normalizeSelection(state, state.controlGroups[group] ?? []);
+    if (selection.selectedSessionIds.length === 0) return false;
+    set({
+      ...selection,
+      selectedBuildingId: undefined,
     });
-    return changed;
+    return true;
   },
   selectBuilding: (selectedBuildingId) =>
     set({

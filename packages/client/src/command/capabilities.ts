@@ -37,13 +37,14 @@ export function categoryForExecution(execution: ExecutionMode | undefined): Capa
   return 'unsupported';
 }
 
-function actionStateFor(
-  support: Record<CommandKind, boolean> | undefined,
-  category: CapabilityCategory,
-): Record<CommandKind, CapabilityCategory> {
+function actionCategoryFor(descriptor: ProviderDescriptor, kind: CommandKind): CapabilityCategory {
+  return commandSupportMatrix(descriptor)[kind] ? categoryForExecution(descriptor.execution) : 'unsupported';
+}
+
+function actionStateFor(descriptor: ProviderDescriptor | undefined): Record<CommandKind, CapabilityCategory> {
   const actionState = {} as Record<CommandKind, CapabilityCategory>;
   for (const kind of COMMAND_KINDS) {
-    actionState[kind] = support?.[kind] ? category : 'unsupported';
+    actionState[kind] = descriptor ? actionCategoryFor(descriptor, kind) : 'unsupported';
   }
   return actionState;
 }
@@ -55,9 +56,7 @@ export function commandActionState(
   kind: CommandKind,
 ): CapabilityCategory {
   const descriptor = providerId ? providers[providerId] : undefined;
-  if (!descriptor) return 'unsupported';
-  const support = commandSupportMatrix(descriptor);
-  return support[kind] ? categoryForExecution(descriptor.execution) : 'unsupported';
+  return descriptor ? actionCategoryFor(descriptor, kind) : 'unsupported';
 }
 
 export function findAgentForSession(
@@ -79,7 +78,7 @@ export function describeAgentCapability(
     return {
       sessionId,
       category: 'unsupported',
-      actionState: actionStateFor(undefined, 'unsupported'),
+      actionState: actionStateFor(undefined),
       limitations: ['No registered provider capability for this agent yet.'],
     };
   }
@@ -91,7 +90,7 @@ export function describeAgentCapability(
     providerLabel: descriptor.label,
     execution: descriptor.execution,
     category,
-    actionState: actionStateFor(commandSupportMatrix(descriptor), category),
+    actionState: actionStateFor(descriptor),
     limitations: descriptor.limitations,
   };
 }

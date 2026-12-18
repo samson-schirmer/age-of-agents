@@ -694,7 +694,7 @@ describe('command gateway: resync snapshots and deltas', () => {
     expect(fresh.state.tasks[0].state).toBe('completed');
     expect(fresh.state.queue).toMatchObject({ queued: 0, running: 0 });
 
-    const delta = gateway.resync(startRevision);
+    const delta = gateway.resync({ sinceRevision: startRevision });
     expect(delta.kind).toBe('resync-delta');
     if (delta.kind !== 'resync-delta') throw new Error('expected delta');
     expect(delta.fromRevision).toBe(startRevision);
@@ -713,11 +713,11 @@ describe('command gateway: resync snapshots and deltas', () => {
       .find((event): event is TaskStateEvent => event.kind === 'task-state');
     expect(lastTask?.task).toEqual(fresh.state.tasks[0]);
 
-    const partial = gateway.resync(3);
+    const partial = gateway.resync({ sinceRevision: 3 });
     expect(partial.kind).toBe('resync-delta');
     if (partial.kind === 'resync-delta') expect(partial.events.map((event) => event.revision)).toEqual([4, 5]);
 
-    const current = gateway.resync(5);
+    const current = gateway.resync({ sinceRevision: 5 });
     expect(current.kind).toBe('resync-delta');
     if (current.kind === 'resync-delta') {
       expect(current.events).toEqual([]);
@@ -753,7 +753,7 @@ describe('command gateway: resync snapshots and deltas', () => {
       agent: { agentId: observed.agentId, observedSessionId: 'late-session-1' },
     });
     assertEventsValid(broadcast);
-    const delta = gateway.resync(initial.revision);
+    const delta = gateway.resync({ sinceRevision: initial.revision });
     expect(delta.kind).toBe('resync-delta');
     if (delta.kind === 'resync-delta') expect(delta.events.map((event) => event.kind)).toEqual(['agent-registered']);
     const fresh = gateway.resync();
@@ -774,7 +774,7 @@ describe('command gateway: resync snapshots and deltas', () => {
       displayName: 'Renamed session',
     });
     expect(broadcast).toHaveLength(2);
-    const renamed = gateway.resync(initial.revision);
+    const renamed = gateway.resync({ sinceRevision: initial.revision });
     if (renamed.kind !== 'resync-delta') throw new Error('expected delta');
     expect(renamed.events.map((event) => event.kind)).toEqual(['agent-registered', 'agent-registered']);
     assertEventsValid(renamed.events);
@@ -786,7 +786,7 @@ describe('command gateway: resync snapshots and deltas', () => {
     expect(initial.revision).toBe(1);
     gateway.handleCommand(assignEnvelope('cmd-gap-1', agentId), { authorized: true });
     expect(gateway.state().revision).toBe(4);
-    const gap = gateway.resync(0);
+    const gap = gateway.resync({ sinceRevision: 0 });
     expect(gap.kind).toBe('resync-snapshot');
     if (gap.kind === 'resync-snapshot') {
       expect(gap.reason).toBe('history-gap');
@@ -795,11 +795,23 @@ describe('command gateway: resync snapshots and deltas', () => {
     }
     expect(validateCommandEvent(gap).ok).toBe(true);
 
-    const future = gateway.resync(99);
+    const future = gateway.resync({ sinceRevision: 99 });
     expect(future.kind).toBe('resync-snapshot');
     if (future.kind === 'resync-snapshot') expect(future.reason).toBe('history-gap');
 
-    const recent = gateway.resync(2);
+    const foreign = gateway.resync({
+      sinceRevision: 2,
+      worldId: asWorldId('world-other'),
+    });
+    expect(foreign.kind).toBe('resync-snapshot');
+    if (foreign.kind === 'resync-snapshot') {
+      expect(foreign.reason).toBe('history-gap');
+      expect(foreign.worldId).toBe(asWorldId('world-test'));
+      expect(foreign.state.tasks).toHaveLength(1);
+    }
+    expect(validateCommandEvent(foreign).ok).toBe(true);
+
+    const recent = gateway.resync({ sinceRevision: 2 });
     expect(recent.kind).toBe('resync-delta');
     if (recent.kind === 'resync-delta') expect(recent.events.map((event) => event.revision)).toEqual([3, 4]);
 
@@ -807,7 +819,7 @@ describe('command gateway: resync snapshots and deltas', () => {
     const rejected = gateway.handleCommand(cancelEnvelope('cmd-gap-2', asTaskId('task-000099')), { authorized: true });
     expect(rejected.receipt?.accepted).toBe(false);
     expect(gateway.state().revision).toBe(4);
-    const unchanged = gateway.resync(4);
+    const unchanged = gateway.resync({ sinceRevision: 4 });
     expect(unchanged.kind).toBe('resync-delta');
     if (unchanged.kind === 'resync-delta') expect(unchanged.events).toEqual([]);
     scheduler.fireAll();

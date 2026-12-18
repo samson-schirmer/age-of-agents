@@ -18,14 +18,14 @@ import {
 import { useCommand } from '../src/command-store';
 import {
   assignTaskToSelection,
-  cancelTaskCommand,
   handleCommandSocketMessage,
   handleSocketClose,
   handleSocketOpen,
   resetCommandTransport,
-  retryTaskCommand,
+  taskCommand,
 } from '../src/command/command-client';
-import { buildTaskViews, cancelAllowed, retryAllowed } from '../src/command/task-view';
+import { buildTaskViews } from '../src/command/task-view';
+import { parseCommandSocketMessage } from '../src/ws';
 import { useWorld } from '../src/store';
 
 const WORLD = asWorldId('world-test');
@@ -247,7 +247,8 @@ describe('command submission lifecycle from server events', () => {
     handleCommandSocketMessage({ type: 'command-event', event: taskEvent(runningTask, 4, 4) });
     views = buildTaskViews([SESSION], useCommand.getState());
     expect(views[0].phase).toBe('running');
-    expect(cancelAllowed(views[0])).toBe(true);
+    expect(views[0].action).toBe('cancel-task');
+    expect(views[0].actionable).toBe(true);
 
     const completedTransitions = [
       ...runningTransitions,
@@ -266,7 +267,8 @@ describe('command submission lifecycle from server events', () => {
       'completed',
     ]);
     expect(views[0].steps.every((step) => step.reached)).toBe(true);
-    expect(cancelAllowed(views[0])).toBe(false);
+    expect(views[0].action).toBeUndefined();
+    expect(views[0].actionable).toBe(false);
     expect(useCommand.getState().errors).toEqual([]);
   });
 
@@ -404,10 +406,12 @@ describe('reconnect reconciliation and duplicate protection', () => {
 
   it('rejects an invalid command event at the client trust boundary', () => {
     connectFake();
-    handleCommandSocketMessage({
+    const parsed = parseCommandSocketMessage({
       type: 'command-event',
-      event: { kind: 'task-state', v: 99 } as never,
+      event: { kind: 'task-state', v: 99 },
     });
+    expect(parsed?.type).toBe('command-error');
+    if (parsed) handleCommandSocketMessage(parsed);
     expect(useCommand.getState().errors).toHaveLength(1);
     expect(useCommand.getState().errors[0].errors[0]).toMatch(/Invalid command event/);
   });
@@ -424,9 +428,9 @@ describe('cancel and retry commands', () => {
       type: 'command-event',
       event: snapshotEvent({ revision: 3, seq: 3, tasks: [task] }),
     });
-    const cancelId = cancelTaskCommand(TASK);
+    const cancelId = taskCommand('cancel-task', TASK);
     expect(cancelId).toBeDefined();
-    expect(cancelTaskCommand(TASK)).toBe(cancelId);
+    expect(taskCommand('cancel-task', TASK)).toBe(cancelId);
     const cancelCommand = sentCommands(sent).find((env) => env.command.kind === 'cancel-task');
     expect(cancelCommand?.command).toMatchObject({ kind: 'cancel-task', taskId: TASK, runId: RUN });
 
@@ -445,13 +449,14 @@ describe('cancel and retry commands', () => {
     handleCommandSocketMessage({ type: 'command-event', event: taskEvent(cancelled, 5, 5, cancelId!) });
     let view = buildTaskViews([SESSION], useCommand.getState())[0];
     expect(view.phase).toBe('cancelled');
-    expect(retryAllowed(view)).toBe(true);
+    expect(view.action).toBe('retry-task');
+    expect(view.actionable).toBe(true);
 
-    const retryId = retryTaskCommand(TASK);
+    const retryId = taskCommand('retry-task', TASK);
     expect(retryId).toBeDefined();
     const retryCommand = sentCommands(sent).find((env) => env.command.kind === 'retry-task');
     expect(retryCommand?.command).toMatchObject({ kind: 'retry-task', taskId: TASK });
-    expect(retryTaskCommand(TASK)).toBe(retryId);
+    expect(taskCommand('retry-task', TASK)).toBe(retryId);
 
     handleCommandSocketMessage({
       type: 'command-event',
@@ -498,7 +503,7 @@ describe('cancel and retry commands', () => {
         providers: [createObservationProviderDescriptor('claude')],
       }),
     });
-    expect(cancelTaskCommand(TASK)).toBeUndefined();
-    expect(retryTaskCommand(TASK)).toBeUndefined();
+    expect(taskCommand('cancel-task', TASK)).toBeUndefined();
+    expect(taskCommand('retry-task', TASK)).toBeUndefined();
   });
 });

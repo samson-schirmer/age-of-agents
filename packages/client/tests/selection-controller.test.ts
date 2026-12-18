@@ -85,8 +85,8 @@ describe('SelectionController pointer gestures', () => {
     vi.restoreAllMocks();
   });
 
-  function down(x: number, y: number, shift = false): void {
-    canvas.dispatch('pointerdown', { button: 0, pointerType: 'mouse', pointerId: 1, clientX: x, clientY: y, shiftKey: shift });
+  function down(x: number, y: number, shift = false, pointerType = 'mouse'): void {
+    canvas.dispatch('pointerdown', { button: 0, pointerType, pointerId: 1, clientX: x, clientY: y, shiftKey: shift });
   }
 
   function move(x: number, y: number): void {
@@ -97,8 +97,12 @@ describe('SelectionController pointer gestures', () => {
     win.dispatch('pointerup', { pointerId: 1, clientX: x, clientY: y, shiftKey: shift });
   }
 
-  it('drives click, box, shift-box, empty-click clear and click suppression through one selection list', () => {
+  it('drives touch/click, box, shift-box, empty-click clear and click suppression through one selection list', () => {
     const now = vi.spyOn(performance, 'now').mockReturnValue(1000);
+
+    down(100, 100, false, 'touch');
+    up(100, 100);
+    expect(useWorld.getState().selectedSessionIds).toEqual(['h1']);
 
     down(100, 100);
     up(100, 100);

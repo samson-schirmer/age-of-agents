@@ -21,6 +21,7 @@ import { peonSpawnScatter, heroSpawnScatter } from './scatter';
 import { buildTerrainMap } from './terrain-map';
 import { BUILDING_FX, collectActiveBuildings, type WorkerSample } from './building-fx';
 import { buildingText } from '../i18n';
+import { isDialogTarget, isEditableTarget, type ClosestLike, type EditableLike } from '../shortcuts';
 import { homeBuilding, awaitingBuilding, completedBuilding, recoveryBuilding } from './home-building';
 import { worldLayerTransform, worldToViewport, flipTextNodes } from './flip';
 import type { Lang } from '../settings';
@@ -176,6 +177,7 @@ export class GameView {
     });
     this.viewport.drag({ mouseButtons: 'middle-right' }).pinch().wheel().decelerate();
     this.viewport.clamp({ direction: 'all', underflow: 'center' });
+    window.addEventListener('keydown', this.onPanKey);
     this.app.stage.addChild(this.viewport);
 
     // Manual camera control (wheel zoom, pinch, drag) takes over and breaks
@@ -363,6 +365,7 @@ export class GameView {
     this.destroyed = true;
     if (activeView === this) activeView = undefined;
     this.selection?.destroy();
+    window.removeEventListener('keydown', this.onPanKey);
     this.unsubscribe?.();
     this.unsubscribeMapping?.();
     if (this.ready) this.app.destroy(true, { children: true }); // app.init() had to resolve first
@@ -428,6 +431,42 @@ export class GameView {
       sy,
     );
   }
+
+  /** Arrow-key camera pan for trackpad users without middle/right drag; screen pixels. */
+  private readonly onPanKey = (event: KeyboardEvent): void => {
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (isDialogTarget(document.activeElement as ClosestLike | null)) return;
+    if (
+      isEditableTarget(event.target as EditableLike | null) ||
+      isEditableTarget(document.activeElement as EditableLike | null)
+    ) {
+      return;
+    }
+    const step = 96;
+    let dx = 0;
+    let dy = 0;
+    if (event.key === 'ArrowLeft') dx = -step;
+    else if (event.key === 'ArrowRight') dx = step;
+    else if (event.key === 'ArrowUp') dy = -step;
+    else if (event.key === 'ArrowDown') dy = step;
+    else return;
+    event.preventDefault();
+    const vp = this.viewport;
+    const center = vp.center;
+    const halfW = vp.worldScreenWidth / 2;
+    const halfH = vp.worldScreenHeight / 2;
+    const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));
+    const nextX =
+      vp.worldWidth > vp.worldScreenWidth
+        ? clamp(center.x + dx / vp.scaled, halfW, vp.worldWidth - halfW)
+        : vp.worldWidth / 2;
+    const nextY =
+      vp.worldHeight > vp.worldScreenHeight
+        ? clamp(center.y + dy / vp.scaled, halfH, vp.worldHeight - halfH)
+        : vp.worldHeight / 2;
+    vp.moveCenter(nextX, nextY);
+    useWorld.getState().setAutofollow(false);
+  };
 
   /** Zoom multiplier (HUD +/- controls). Kept within clampZoom (cover ... MAX_ZOOM). */
   zoomBy(factor: number): void {

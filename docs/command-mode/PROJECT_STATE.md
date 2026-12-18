@@ -30,8 +30,9 @@ Last updated: 2026-12-18 (Phase 2 playable demo RTS interactions complete locall
   New coverage: `selection.test.ts` (10), `control-groups.test.ts` (7), `command-capabilities.test.ts` (4),
   `command-store.test.ts` (10), `selection-controller.test.ts` (1), `command-cli-args.test.ts` (3), `command-resync-world.test.ts` (1); plus
   `command-contracts.test.ts` resync `worldId` validation assertions.
-- Edited/new unit tests repeated 10 of 10 rounds with no retries; new RTS E2E specs and visual spec
-  repeated 10 of 10 rounds with no retries (see `EVALUATION.md` and evidence logs).
+- At the initial proof head (18733a7), edited/new unit tests repeated 10 of 10 rounds with no retries;
+  new RTS E2E specs and visual spec repeated 10 of 10 rounds with no retries (see `EVALUATION.md` and
+  evidence logs). Refreshed repeats at the current QA-hardened head remain owed before push.
 - Deliberate mutation checks failed as expected and passed after restore (selection math, editable guard,
   capability mapping, resync `worldId`, CLI fail-first, cross-world resync guard, E2E click/drag/cancel/
   shortcut/failure-retry breaks).
