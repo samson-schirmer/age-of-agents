@@ -31,7 +31,7 @@ test.afterAll(async () => {
 test('clicking Deny on a simulated permission card fails the task instead of completing it', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  await page.goto(`${server.url}/`);
+  await page.goto(`${server.url}/?eval=1`);
   await waitForPausedScene(page, server, 5);
 
   const point = await page.evaluate(() => {

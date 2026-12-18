@@ -28,7 +28,7 @@ test.afterAll(async () => {
 test('loads the simulated realm with a visible simulation label', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  await page.goto(`${server.url}/`);
+  await page.goto(`${server.url}/?eval=1`);
   await waitForPausedScene(page, server, 5);
   const banner = page.getByTestId('simulation-banner');
   await expect(banner).toBeVisible();
@@ -44,7 +44,7 @@ test('loads the simulated realm with a visible simulation label', async ({ page 
 });
 
 test('selects a unit by clicking its sprite and shows the side panel', async ({ page }) => {
-  await page.goto(`${server.url}/`);
+  await page.goto(`${server.url}/?eval=1`);
   await waitForPausedScene(page, server, 5);
   const unit = await pickClickableUnit(page);
   await page.mouse.click(unit.x, unit.y);
@@ -66,7 +66,7 @@ test('selects a unit by clicking its sprite and shows the side panel', async ({ 
 });
 
 test('switches themes through the toolbar and keeps the simulation label', async ({ page }) => {
-  await page.goto(`${server.url}/`);
+  await page.goto(`${server.url}/?eval=1`);
   await waitForPausedScene(page, server, 5);
   // The toolbar starts collapsed; expand it before touching the theme buttons.
   await page.getByRole('button', { name: 'Agent controls' }).click();
@@ -82,7 +82,7 @@ test('switches themes through the toolbar and keeps the simulation label', async
 });
 
 test('zooms the camera with the visible zoom controls', async ({ page }) => {
-  await page.goto(`${server.url}/`);
+  await page.goto(`${server.url}/?eval=1`);
   await waitForPausedScene(page, server, 5);
   const initial = await page.evaluate(() => window.__aoaEval!.metrics().cameraZoom);
   expect(initial).toBeGreaterThan(0);
@@ -97,7 +97,7 @@ test('zooms the camera with the visible zoom controls', async ({ page }) => {
 });
 
 test('reconnects within 5 seconds after the server returns and resyncs the world', async ({ page }) => {
-  await page.goto(`${server.url}/`);
+  await page.goto(`${server.url}/?eval=1`);
   await waitForPausedScene(page, server, 5);
   const { port, home } = server;
   await server.stop({ keepHome: true });
@@ -118,7 +118,7 @@ test('reconnects within 5 seconds after the server returns and resyncs the world
 test('observation mode (no --demo) does not show the simulation label', async ({ page }) => {
   const observation = await startDemoServer([]);
   try {
-    await page.goto(`${observation.url}/`);
+    await page.goto(`${observation.url}/?eval=1`);
     await page.waitForFunction(() => window.__aoaEval?.metrics().connected === true, null, { timeout: 20_000 });
     await expect(page.getByTestId('simulation-banner')).toHaveCount(0);
     const metrics = await page.evaluate(() => window.__aoaEval!.metrics());

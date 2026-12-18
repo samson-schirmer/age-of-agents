@@ -146,15 +146,19 @@ remains a distinct descriptor mode; no real provider or metered call is register
 
 ## D-16 — Playable demo RTS interactions (2026-12-18)
 
-Selection is a canvas-left-button interaction managed by a DOM overlay controller and capture-phase
-window pointer listeners; pixi-viewport keeps middle/right drag and wheel camera control. The DOM
-selection box is testable without stopping render ticker dependencies and avoids stealing building taps
-after a box drag (`shouldSuppressClick`), while left-drag no longer pans the camera. Simulated command runs
+Selection is a canvas-left-button interaction managed by a DOM overlay controller and plain window
+pointer listeners; pixi-viewport keeps middle/right drag and wheel camera control. The DOM
+selection box is testable without stopping render ticker dependencies, and the controller is the only
+owner of the left-click decision: `commitClick` resolves unit, then building via Pixi `rootBoundary`
+hit-testing, then terrain in one store write, with no building tap handler or click suppression, while
+left-drag no longer pans the camera. Simulated command runs
 use a client ledger without fabricated terminal states: local rows are pending until server receipts/task
-events arrive, duplicate identical assignments within 300 ms and pending identical submissions reuse one
-commandId, and unsupported/observed units are skipped instead of sending copies. Reconnect resumes with
+events arrive, pending identical assignments reuse one commandId (single lookup, no click timer), and
+unsupported/observed units are skipped instead of sending copies. Reconnect resumes with
 `sinceRevision` + `worldId` only when the server world matches (a restart yields a full snapshot and
 drops stale tasks; unacknowledged submissions are not auto-retried into a new world). Capability labels
 are derived from provider descriptors (`real` managed, `simulated` demo-only, `observed`, otherwise
 unsupported) rather than hard-coded UI state. Demo-only CLI flags `--command-ms` and `--fail-first-task`
-provide deterministic timing/failure for tests without adding a real provider.
+provide deterministic timing/failure for tests without adding a real provider. The `window.__aoaEval`
+diagnostics hook (including prompt-bearing submissions and forced reconnect) is installed only with the
+explicit `?eval=1` or `?eval=frozen` test query, never in normal app sessions.

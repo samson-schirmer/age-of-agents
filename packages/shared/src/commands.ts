@@ -757,8 +757,9 @@ export function commandIdOf(value: unknown): CommandId | undefined {
 
 /** Validates one wire command message once; malformed events become typed error messages. */
 export function parseCommandSocketMessage(
-  raw: Record<string, unknown>,
+  raw: unknown,
 ): CommandEventMessage | CommandErrorMessage | undefined {
+  if (!isRecord(raw)) return undefined;
   if (raw.type === COMMAND_EVENT_MESSAGE_TYPE) {
     const checked = validateCommandEvent(raw.event);
     if (checked.ok) return { type: COMMAND_EVENT_MESSAGE_TYPE, event: checked.value };
@@ -772,10 +773,11 @@ export function parseCommandSocketMessage(
       Array.isArray(raw.errors) && raw.errors.every((item): item is string => typeof item === 'string')
         ? raw.errors
         : ['Invalid command message'];
+    const commandId = commandIdOf(raw);
     return {
       type: COMMAND_ERROR_MESSAGE_TYPE,
       errors,
-      ...(typeof raw.commandId === 'string' ? { commandId: raw.commandId } : {}),
+      ...(commandId !== undefined ? { commandId } : {}),
     };
   }
   return undefined;
@@ -784,7 +786,7 @@ export function parseCommandSocketMessage(
 export interface CommandErrorMessage {
   type: typeof COMMAND_ERROR_MESSAGE_TYPE;
   errors: string[];
-  commandId?: string;
+  commandId?: CommandId;
 }
 
 export interface ClientCommandMessage {

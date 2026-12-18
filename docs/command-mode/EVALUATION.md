@@ -155,8 +155,10 @@ All work is local-only; no credentials, paid calls or remote resources were used
   in both themes; it is absent in observation mode (verified by E2E).
 - The client sequencing gate drops duplicate/stale `sim.seq` events, requests a snapshot resync on gaps
   (throttled) and counts duplicates, gaps, resyncs and reconnects. Reconnect backoff is capped at 2 s.
-- `window.__aoaEval` exposes read-only metrics, unit screen positions, resetMetrics and renderScene for
-  E2E and benchmark harnesses; it is not a gameplay input path.
+- `window.__aoaEval` exposes read-only metrics, unit screen positions, resetMetrics, selection/command
+  diagnostics and renderScene for E2E and benchmark harnesses; it is not a gameplay input path. The hook
+  is installed only when the page URL carries `?eval=1` or `?eval=frozen` (Playwright and the benchmark
+  set it explicitly), so normal dev/demo pages expose no prompt text or forced-reconnect control.
 - `?eval=frozen` stops the ticker and zeroes unit animation time so visual captures are deterministic;
   `--pause-at <ms>` freezes the server trace for repeatable scenes.
 
@@ -263,9 +265,11 @@ watchers, pending-question/permission flows, loopback-only binding and session-t
 - Click selects/inspects a visible unit (off-canvas and HUD-occluded points are excluded before
   hit-testing; peon clicks map to their parent session), shift-click adds/removes, selected rings,
   summary chips and portrait highlights show for every selected unit, Clear selection/Escape/empty-terrain
-  clicks clear them, and selection never mutates hero execution snapshots. Left drag draws a DOM selection
+  clicks clear them; clicking a visible building when no unit is hit selects it in the building panel,
+  and selection never mutates hero execution snapshots. Left drag draws a DOM selection
   box and selects units across wheel/button zoom and middle/right camera pan, including multiple heroes in
-  one box; pointer-id suppression keeps box drags and unit clicks from being overridden by building taps.
+  one box; `SelectionController.commitClick` resolves unit, then building, then terrain in one store write,
+  so the view has no building tap handler competing with clicks or box drags.
   Shift-click and shift-box both extend the ordered `selectedSessionIds` list with the first id as
   primary. Touch taps select while touch drags pan the camera; arrow keys resolve to a pan shortcut in
   `resolveShortcut` and move the camera via `GameView.panBy` as a trackpad alternative to middle/right
@@ -294,9 +298,9 @@ watchers, pending-question/permission flows, loopback-only binding and session-t
 
 ### Tests and evidence
 
-- `npm test`: exit 0; server 65 files / 417 tests, client 42 files / 267 tests (107 files / 684 tests).
-  New test files: `packages/client/tests/{selection,control-groups,command-store,command-capabilities,selection-controller}.test.ts`
-  (34 tests) and `packages/server/test/{command-cli-args,command-resync-world}.test.ts` (4 tests);
+- `npm test`: exit 0; server 65 files / 417 tests, client 43 files / 272 tests (108 files / 689 tests).
+  New test files: `packages/client/tests/{selection,control-groups,command-store,command-capabilities,selection-controller,eval-hook}.test.ts`
+  (39 tests) and `packages/server/test/{command-cli-args,command-resync-world}.test.ts` (4 tests);
   `command-contracts.test.ts` extends resync-request validation for the optional `worldId`.
 - Repeated rounds at the initial proof head (18733a7): edited/new unit tests ran 10 rounds in a row
   with no retries (client 4 files / 30 tests as they stood then; server 3 files / 11 tests; 10/10
@@ -315,8 +319,8 @@ watchers, pending-question/permission flows, loopback-only binding and session-t
   click-select, shift-box selection, cancel, editable-shortcut guard and rebuilt-CLI failure/retry.
   Logs: `evidence/mutation.log`, `evidence/mutation-e2e.log`, `evidence/mutation-e2e-server.log`,
   `evidence/mutation-fix.log`.
-- `npm run test:e2e` (`npm run build && playwright test`): exit 0, 23 tests passed — 8 existing
-  preservation tests, 11 new RTS selection/command/observation/restart tests, and 4 visual baselines.
+- `npm run test:e2e` (`npm run build && playwright test`): exit 0, 24 tests passed — 8 existing
+  preservation tests, 12 new RTS selection/command/observation/restart tests, and 4 visual baselines.
 - Visual baselines at 1440×900 in both themes: default `demo-{fantasy,scifi}.png` unchanged; selected
   `demo-{fantasy,scifi}-selected.png` regenerated with the command panel visible and inspected (no
   clipping/overlap; selected chips, capability badge, instruction field and Clear selection fit between

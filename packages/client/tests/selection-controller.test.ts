@@ -46,6 +46,8 @@ describe('SelectionController pointer gestures', () => {
   let canvas: FakeTarget & { getBoundingClientRect: () => DOMRect };
   let win: FakeTarget;
   let controller: SelectionController;
+  let buildingAt: (point: { x: number; y: number }) => string | undefined;
+  let buildingPoints: { x: number; y: number }[];
 
   beforeEach(() => {
     useWorld.setState({
@@ -59,6 +61,8 @@ describe('SelectionController pointer gestures', () => {
       getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 600, right: 800, bottom: 600, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect,
     });
     win = new FakeTarget();
+    buildingAt = () => undefined;
+    buildingPoints = [];
     const fakeDocument = {
       createElement: () => ({
         dataset: {},
@@ -76,6 +80,10 @@ describe('SelectionController pointer gestures', () => {
       host: host as unknown as HTMLElement,
       unitPoints: () => UNITS,
       hitRadius: () => 20,
+      buildingAt: (point) => {
+        buildingPoints.push(point);
+        return buildingAt(point);
+      },
     });
   });
 
@@ -97,7 +105,7 @@ describe('SelectionController pointer gestures', () => {
     win.dispatch('pointerup', { pointerId: 1, clientX: x, clientY: y, shiftKey: shift });
   }
 
-  it('drives touch/click, box, shift-box, empty-click clear and click suppression through one selection list', () => {
+  it('drives touch/click, box, shift-box and empty-click clear through one selection list', () => {
     down(100, 100, false, 'touch');
     up(100, 100);
     expect(useWorld.getState().selectedSessionIds).toEqual(['h1']);
@@ -110,18 +118,62 @@ describe('SelectionController pointer gestures', () => {
     move(350, 150);
     up(350, 150, true);
     expect(useWorld.getState().selectedSessionIds).toEqual(['h1', 'h2']);
-    expect(controller.shouldSuppressClick(2)).toBe(false);
-    expect(controller.shouldSuppressClick(1)).toBe(true);
-    expect(controller.shouldSuppressClick(1)).toBe(false);
 
     down(250, 50);
     move(550, 150);
     up(550, 150);
     expect(useWorld.getState().selectedSessionIds).toEqual(['h2', 'h3']);
-    expect(controller.shouldSuppressClick(1)).toBe(true);
 
     down(700, 500);
     up(700, 500);
     expect(useWorld.getState().selectedSessionIds).toEqual([]);
+  });
+
+  it('resolves clicks as unit, then building, then empty with one store write each', () => {
+    buildingAt = () => 'citadel';
+    const writes: { ids: string[]; building?: string }[] = [];
+    const unsubscribe = useWorld.subscribe((state) =>
+      writes.push({ ids: [...state.selectedSessionIds], building: state.selectedBuildingId }),
+    );
+    const settle = (): void => {
+      unsubscribe();
+    };
+    try {
+      useWorld.getState().select('h1');
+      writes.length = 0;
+
+      // A unit standing over a building wins without consulting the building hit.
+      down(300, 100);
+      up(300, 100);
+      expect(buildingPoints).toEqual([]);
+      expect(writes).toEqual([{ ids: ['h2'], building: undefined }]);
+
+      // Empty of units, the same click selects the building in one write.
+      writes.length = 0;
+      down(400, 300);
+      up(400, 300);
+      expect(buildingPoints).toEqual([{ x: 400, y: 300 }]);
+      expect(writes).toEqual([{ ids: [], building: 'citadel' }]);
+
+      // Terrain clears selection in one write.
+      writes.length = 0;
+      buildingAt = () => undefined;
+      down(700, 500);
+      up(700, 500);
+      expect(writes).toEqual([{ ids: [], building: undefined }]);
+
+      // A box drag ending over a building commits only the box selection.
+      useWorld.getState().select('h1');
+      buildingAt = () => 'citadel';
+      buildingPoints = [];
+      writes.length = 0;
+      down(50, 50);
+      move(550, 150);
+      up(550, 150);
+      expect(buildingPoints).toEqual([]);
+      expect(writes).toEqual([{ ids: ['h1', 'h2', 'h3'], building: undefined }]);
+    } finally {
+      settle();
+    }
   });
 });

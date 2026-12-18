@@ -26,7 +26,7 @@ Last updated: 2026-12-18 (Phase 2 playable demo RTS interactions complete locall
 
 ## Verified Phase 2 facts
 
-- `npm test`: exit 0, server 65 files / 417 tests; client 42 files / 267 tests (107 files / 684 tests).
+- `npm test`: exit 0, server 65 files / 417 tests; client 43 files / 272 tests (108 files / 689 tests).
   New coverage: `selection.test.ts` (10), `control-groups.test.ts` (9), `command-capabilities.test.ts` (4),
   `command-store.test.ts` (10), `selection-controller.test.ts` (1), `command-cli-args.test.ts` (3), `command-resync-world.test.ts` (1); plus
   `command-contracts.test.ts` resync `worldId` validation assertions.
@@ -39,7 +39,7 @@ Last updated: 2026-12-18 (Phase 2 playable demo RTS interactions complete locall
 - Deliberate mutation checks failed as expected and passed after restore (selection math, editable guard,
   capability mapping, resync `worldId`, CLI fail-first, cross-world resync guard, E2E click/drag/cancel/
   shortcut/failure-retry breaks).
-- `npm run test:e2e`: exit 0, 23 tests passed: 8 preserved monitoring/demo/fault tests, 11 new
+- `npm run test:e2e`: exit 0, 24 tests passed: 8 preserved monitoring/demo/fault tests, 12 new
   RTS selection/command/observation/restart tests, 4 visual baselines. Selected baselines
   `docs/command-mode/baselines/screenshots/demo-{fantasy,scifi}-selected.png` regenerated with the command
   panel and inspected; default baselines unchanged.

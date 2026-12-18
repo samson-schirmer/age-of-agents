@@ -3,14 +3,7 @@ import { primarySessionId, useWorld } from './store';
 import { useSettings } from './settings';
 import { getGameView } from './game/view';
 import type { AgentIdentity, CommandId, CommandKind, CommandStateSnapshot, ProviderDescriptor, SimulationInfo, TaskId, TaskSnapshot } from '@agent-citadel/shared';
-import {
-  submissionAgentId,
-  submissionCommandId,
-  submissionKind,
-  submissionPrompt,
-  submissionTaskId,
-  useCommand,
-} from './command-store';
+import { submissionAgentId, submissionPrompt, submissionTaskId, useCommand } from './command-store';
 import type { CommandErrorRecord, SubmissionRecord } from './command-store';
 import { forceReconnect } from './ws';
 
@@ -90,8 +83,14 @@ declare global {
   }
 }
 
+/** The diagnostics hook is opt-in through the URL so normal app sessions never expose prompt text. */
+export function evalHookEnabled(search: string): boolean {
+  const param = new URLSearchParams(search).get('eval');
+  return param === '1' || param === 'frozen';
+}
+
 export function installEvalHook(): void {
-  if (typeof window === 'undefined') return;
+  if (typeof window === 'undefined' || !evalHookEnabled(window.location.search)) return;
   window.__aoaEval = {
     metrics: () => {
       const world = useWorld.getState();
@@ -139,8 +138,8 @@ export function installEvalHook(): void {
         submissions: Object.values(command.submissions).map((submission) => ({
           ...submission,
           transportPending: submission.status.kind === 'pending',
-          commandId: submissionCommandId(submission),
-          kind: submissionKind(submission),
+          commandId: submission.envelope.commandId,
+          kind: submission.envelope.command.kind,
           prompt: submissionPrompt(submission),
           agentId: submissionAgentId(submission),
           taskId: submissionTaskId(submission),

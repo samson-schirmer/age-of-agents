@@ -93,6 +93,14 @@ function normalizeSelection(
   };
 }
 
+/** Hero selection write: normalized live ids with no building selected. */
+function selectHeroes(
+  state: Pick<WorldStore, 'heroes' | 'selectedSessionIds' | 'autofollow'>,
+  ids: readonly string[],
+): Pick<WorldStore, 'selectedSessionIds' | 'selectedBuildingId' | 'autofollow'> {
+  return { ...normalizeSelection(state, ids), selectedBuildingId: undefined };
+}
+
 function pruneGroups(
   groups: Record<number, string[]>,
   heroes: Record<string, HeroSnapshot>,
@@ -133,27 +141,16 @@ export const useWorld = create<WorldStore>((set, get) => ({
   // Unit and building selection are mutually exclusive (one right-side panel).
   // Reset autofollow only when the target CHANGES (opt-in per agent): clicking
   // the already followed unit does not break follow, switching to another does.
-  select: (sessionId) =>
-    set((s) => ({
-      ...normalizeSelection(s, sessionId ? [sessionId] : []),
-      selectedBuildingId: undefined,
-    })),
+  select: (sessionId) => set((s) => selectHeroes(s, sessionId ? [sessionId] : [])),
   toggleSelect: (sessionId) =>
     set((s) => {
       if (!s.heroes[sessionId]) return s;
       const ids = s.selectedSessionIds.includes(sessionId)
         ? s.selectedSessionIds.filter((id) => id !== sessionId)
         : [...s.selectedSessionIds, sessionId];
-      return {
-        ...normalizeSelection(s, ids),
-        selectedBuildingId: undefined,
-      };
+      return selectHeroes(s, ids);
     }),
-  setSelection: (ids) =>
-    set((s) => ({
-      ...normalizeSelection(s, ids),
-      selectedBuildingId: undefined,
-    })),
+  setSelection: (ids) => set((s) => selectHeroes(s, ids)),
   clearSelection: () =>
     set({ selectedSessionIds: EMPTY_IDS, selectedBuildingId: undefined, autofollow: false }),
   assignControlGroup: (group) => {
@@ -174,12 +171,9 @@ export const useWorld = create<WorldStore>((set, get) => ({
   },
   recallControlGroup: (group) => {
     const state = get();
-    const selection = normalizeSelection(state, state.controlGroups[group] ?? []);
+    const selection = selectHeroes(state, state.controlGroups[group] ?? []);
     if (selection.selectedSessionIds.length === 0) return false;
-    set({
-      ...selection,
-      selectedBuildingId: undefined,
-    });
+    set(selection);
     return true;
   },
   selectBuilding: (selectedBuildingId) =>

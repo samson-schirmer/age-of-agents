@@ -28,7 +28,7 @@ test.afterAll(async () => {
 test('client ignores duplicate deliveries and resyncs out-of-order gaps', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  await page.goto(`${server.url}/`);
+  await page.goto(`${server.url}/?eval=1`);
   await page.waitForFunction(
     () => {
       const metrics = window.__aoaEval?.metrics();

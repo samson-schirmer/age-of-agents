@@ -1,4 +1,4 @@
-import { Application, Container, Graphics, Sprite, TextureStyle, type FederatedPointerEvent } from 'pixi.js';
+import { Application, Container, Graphics, Sprite, TextureStyle } from 'pixi.js';
 import { Viewport } from 'pixi-viewport';
 import type { HeroSnapshot, MissionSnapshot, PeonSnapshot } from '@agent-citadel/shared';
 import { primarySessionId, useWorld } from '../store';
@@ -94,6 +94,7 @@ export class GameView {
   private units = new Map<string, Unit>();
   private retiring = new Map<string, { unit: Unit; deadline: number }>();
   private targets = new Map<string, string>();
+  private buildingNodes = new Map<Container, string>();
   private lastBuilding = new Map<string, BuildingId>(); // last workshop: the unit "lives" here, not in Citadel
   private homeByUnit = new Map<string, BuildingId>(); // stable social/off-duty home per hero
   private wanderAt = new Map<string, number>(); // elapsed time of next small idle-hero walk
@@ -175,6 +176,9 @@ export class GameView {
       screenHeight: host.clientHeight,
     });
     this.viewport.drag({ mouseButtons: 'middle-right' }).pinch().wheel().decelerate();
+    // Non-interactive visuals opt out of Pixi hit testing so building hit tests
+    // are not swallowed by decorative sprites, units or effect layers above them.
+    this.fxLayer.eventMode = 'none';
     this.viewport.clamp({ direction: 'all', underflow: 'center' });
     this.app.stage.addChild(this.viewport);
 
@@ -245,10 +249,7 @@ export class GameView {
       if (this.flipped) flipTextNodes(node);
       node.eventMode = 'static';
       node.cursor = 'pointer';
-      node.on('pointertap', (event: FederatedPointerEvent) => {
-        if (this.selection?.shouldSuppressClick(event.pointerId)) return;
-        useWorld.getState().selectBuilding(def.id);
-      });
+      this.buildingNodes.set(node, def.id);
       this.unitLayer.addChild(node);
     }
 
@@ -260,6 +261,7 @@ export class GameView {
         const tex = getDecorationTexture(p.kind);
         if (!tex) continue;
         const sprite = new Sprite(tex);
+        sprite.eventMode = 'none';
         sprite.anchor.set(0.5, 1);
         sprite.scale.set((this.theme.tile * DECO_W[p.kind]) / tex.width);
         const s = projection.toScreen(p.gx, p.gy);
@@ -281,6 +283,17 @@ export class GameView {
       host,
       unitPoints: () => this.unitScreenPositions(),
       hitRadius: () => Math.max(14, Math.min(48, this.theme.tile * 0.5 * this.cameraZoom())),
+      buildingAt: (point) => {
+        const events = this.app.renderer.events;
+        if (!events) return undefined;
+        let node: Container | null = events.rootBoundary.hitTest(point.x, point.y) ?? null;
+        while (node) {
+          const id = this.buildingNodes.get(node);
+          if (id) return id;
+          node = node.parent;
+        }
+        return undefined;
+      },
     });
 
     this.app.ticker.add((ticker) => {
@@ -288,7 +301,7 @@ export class GameView {
       this.elapsed += dt;
       const state = useWorld.getState();
       const selected = primarySessionId(state);
-      this.syncSelectionVisuals((unit) => unit.update(dt));
+      this.syncSelectionVisuals(dt);
       if (selected && state.autofollow) this.followSelected(selected);
       this.wanderIdle();
       this.updateRetiring(dt);
@@ -336,20 +349,20 @@ export class GameView {
   }
 
   /** Redraws selection rings/bubbles on every unit, then advances each unit once. */
-  private syncSelectionVisuals(update: (unit: Unit) => void): void {
+  private syncSelectionVisuals(dt: number): void {
     const selectedSet = new Set(useWorld.getState().selectedSessionIds);
     for (const [id, unit] of this.units) {
       const on = selectedSet.has(id);
       unit.setBubbleForced(on);
       unit.setSelected(on);
-      update(unit);
+      unit.update(dt);
     }
   }
 
   /** Applies selection changes and redraws once in frozen (eval) mode. */
   renderFrozen(): void {
     if (!this.frozen || !this.ready || this.destroyed) return;
-    this.syncSelectionVisuals((unit) => unit.update(0));
+    this.syncSelectionVisuals(0);
     this.app.render();
   }
 
@@ -433,20 +446,10 @@ export class GameView {
   panBy(dx: number, dy: number): boolean {
     if (!this.viewport || this.destroyed) return false;
     const vp = this.viewport;
-    const center = vp.center;
-    const halfW = vp.worldScreenWidth / 2;
-    const halfH = vp.worldScreenHeight / 2;
-    const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));
-    const nextX =
-      vp.worldWidth > vp.worldScreenWidth
-        ? clamp(center.x + dx / vp.scaled, halfW, vp.worldWidth - halfW)
-        : vp.worldWidth / 2;
-    const nextY =
-      vp.worldHeight > vp.worldScreenHeight
-        ? clamp(center.y + dy / vp.scaled, halfH, vp.worldHeight - halfH)
-        : vp.worldHeight / 2;
-    if (nextX === center.x && nextY === center.y) return false;
-    vp.moveCenter(nextX, nextY);
+    const before = vp.center;
+    vp.moveCenter(before.x + dx / vp.scaled, before.y + dy / vp.scaled);
+    const after = vp.center;
+    if (after.x === before.x && after.y === before.y) return false;
     useWorld.getState().setAutofollow(false);
     return true;
   }

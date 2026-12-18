@@ -295,7 +295,7 @@ describe('command submission lifecycle from server events', () => {
     expect(views[0].steps.find((step) => step.phase === 'rejected')?.reached).toBe(true);
     expect(useCommand.getState().submissions[commandId].status).toMatchObject({
       kind: 'rejected',
-      source: 'receipt',
+      via: 'receipt',
     });
     expect(sentCommands(sent)).toHaveLength(1);
   });
@@ -313,7 +313,7 @@ describe('command submission lifecycle from server events', () => {
     const submission = useCommand.getState().submissions[commandId];
     expect(submission.status).toEqual({
       kind: 'rejected',
-      source: 'wire-error',
+      via: 'wire-error',
       reason: 'command.v: unsupported schema',
     });
 
@@ -409,8 +409,8 @@ describe('reconnect reconciliation and duplicate protection', () => {
     });
     expect(reconnectMessages.filter((msg) => (msg as { type?: string }).type === 'command')).toHaveLength(0);
     const submission = useCommand.getState().submissions[commandId];
-    expect(submission.status).toMatchObject({ kind: 'rejected', source: 'world-reset' });
-    expect(submission.status.kind === 'rejected' && submission.status.source === 'world-reset' ? submission.status.reason : '').toMatch(/Server restarted/);
+    expect(submission.status).toMatchObject({ kind: 'rejected', via: 'world-reset' });
+    expect(submission.status.kind === 'rejected' && submission.status.via === 'world-reset' ? submission.status.reason : '').toMatch(/Server restarted/);
     const views = buildTaskViews([SESSION], useCommand.getState());
     expect(views[0].phase).toBe('rejected');
   });
@@ -425,6 +425,17 @@ describe('reconnect reconciliation and duplicate protection', () => {
     if (parsed) handleCommandSocketMessage(parsed);
     expect(useCommand.getState().errors).toHaveLength(1);
     expect(useCommand.getState().errors[0].errors[0]).toMatch(/Invalid command event/);
+  });
+
+  it('parses wire messages from unknown input and keeps a valid command id on errors', () => {
+    expect(parseCommandSocketMessage(null)).toBeUndefined();
+    expect(parseCommandSocketMessage('command-event')).toBeUndefined();
+    expect(
+      parseCommandSocketMessage({ type: 'command-error', errors: ['bad envelope'], commandId: 'cmd-1a' }),
+    ).toEqual({ type: 'command-error', errors: ['bad envelope'], commandId: 'cmd-1a' });
+    expect(
+      parseCommandSocketMessage({ type: 'command-error', errors: ['bad envelope'], commandId: 'bad id!' }),
+    ).toEqual({ type: 'command-error', errors: ['bad envelope'] });
   });
 });
 

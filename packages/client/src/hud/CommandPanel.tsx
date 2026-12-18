@@ -4,7 +4,7 @@ import { useWorld } from '../store';
 import { useCommand } from '../command-store';
 import { assignTaskToSelection, taskCommand } from '../command/command-client';
 import { buildTaskViews, type TaskPhase, type TaskView } from '../command/task-view';
-import { describeAgentCapability, isActionable, type CapabilityCategory, type TaskCommandKind } from '../command/capabilities';
+import { describeAgentCapability, summarizeCapabilities, type CapabilityCategory, type TaskCommandKind } from '../command/capabilities';
 import { useUi, type UiStrings } from '../i18n';
 import { clip } from '../util';
 
@@ -70,11 +70,8 @@ export function CommandPanel() {
 
   if (selectedIds.length === 0 || selectedHeroes.length === 0) return null;
 
-  const categories = [...new Set(capabilities.map((cap) => cap.category))];
-  const assignable = capabilities.filter((cap) => isActionable(cap.actionState['assign-task']));
-  const hasSimulated = capabilities.some((cap) => cap.category === 'demo-only');
-  const hasObserved = capabilities.some((cap) => cap.category === 'observed');
-  const hasManaged = capabilities.some((cap) => cap.category === 'managed');
+  const { categories, assignable, hasSimulated, hasObserved, hasManaged, showUnsupported } =
+    summarizeCapabilities(capabilities);
 
   const onAssign = (event: FormEvent): void => {
     event.preventDefault();
@@ -147,8 +144,7 @@ export function CommandPanel() {
             {CAPABILITY_LABEL[category](t)}
           </span>
         ))}
-        {!categories.includes('unsupported') &&
-          capabilities.some((cap) => Object.values(cap.actionState).includes('unsupported')) && (
+        {showUnsupported && (
           <span
             className="command-cap command-cap--unsupported"
             data-testid="unsupported-capability"

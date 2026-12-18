@@ -130,3 +130,30 @@ export function describeAgentCapability(
     limitations: descriptor.limitations,
   };
 }
+
+export interface CapabilitySummary {
+  /** Agent-level categories present in the selection, in first-seen order. */
+  categories: CapabilityCategory[];
+  /** Selected capabilities whose provider supports assigning a task now. */
+  assignable: AgentCapabilityView[];
+  hasSimulated: boolean;
+  hasObserved: boolean;
+  hasManaged: boolean;
+  /** Show the unsupported badge when the agent is otherwise supported but one action is not. */
+  showUnsupported: boolean;
+}
+
+/** Derived labels and assignment availability for the command panel selection summary. */
+export function summarizeCapabilities(capabilities: readonly AgentCapabilityView[]): CapabilitySummary {
+  const categories = [...new Set(capabilities.map((capability) => capability.category))];
+  return {
+    categories,
+    assignable: capabilities.filter((capability) => isActionable(capability.actionState['assign-task'])),
+    hasSimulated: categories.includes('demo-only'),
+    hasObserved: categories.includes('observed'),
+    hasManaged: categories.includes('managed'),
+    showUnsupported:
+      !categories.includes('unsupported') &&
+      capabilities.some((capability) => Object.values(capability.actionState).includes('unsupported')),
+  };
+}

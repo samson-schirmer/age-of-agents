@@ -14,13 +14,7 @@ import {
   type TaskSnapshot,
 } from '@agent-citadel/shared';
 import { useWorld } from '../store';
-import {
-  pendingOutbox,
-  submissionKind,
-  submissionTaskId,
-  useCommand,
-  type SubmissionRecord,
-} from '../command-store';
+import { pendingOutbox, submissionTaskId, useCommand, type SubmissionRecord } from '../command-store';
 import {
   TASK_COMMAND_SPECS,
   commandActionState,
@@ -32,28 +26,8 @@ import {
 type TransportSend = (message: ClientCommandMessage | ClientCommandSubscribeMessage) => void;
 
 let transport: TransportSend | undefined;
-/**
- * Duplicate-click guard for rapid double submits: within this window an
- * identical assignment reuses its command id even if the first command's
- * receipt already landed; pendingOutbox lookup covers slower in-flight commands
- * across disconnected or delayed connections.
- */
-const ASSIGN_DEBOUNCE_MS = 300;
-const recentAssign = new Map<string, { at: number; commandId: CommandId }>();
-
-function pruneRecentAssign(now: number): void {
-  for (const [key, entry] of recentAssign) {
-    if (now - entry.at >= ASSIGN_DEBOUNCE_MS) recentAssign.delete(key);
-  }
-}
-
 export function newCommandId(): CommandId {
-  const cryptoObj = globalThis.crypto as Crypto | undefined;
-  const raw =
-    typeof cryptoObj?.randomUUID === 'function'
-      ? cryptoObj.randomUUID()
-      : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}${Math.random().toString(36).slice(2, 12)}`;
-  return asCommandId(`cmd-${raw.toLowerCase().replace(/[^a-z0-9-]/g, '')}`);
+  return asCommandId(`cmd-${globalThis.crypto.randomUUID()}`);
 }
 
 function buildEnvelope(commandId: CommandId, command: CommandEnvelopeV1['command']): CommandEnvelopeV1 {
@@ -134,8 +108,6 @@ export function assignTaskToSelection(rawPrompt: string): AssignResult {
   if (!prompt) return result;
   const world = useWorld.getState();
   const command = useCommand.getState();
-  const now = Date.now();
-  pruneRecentAssign(now);
   for (const sessionId of world.selectedSessionIds) {
     const capability = describeAgentCapability(sessionId, command.agents, command.providers);
     const action = capability.actionState['assign-task'];
@@ -146,12 +118,6 @@ export function assignTaskToSelection(rawPrompt: string): AssignResult {
     const agentId = capability.agentId;
     if (!isActionable(action) || agentId === undefined) {
       result.skipped.push({ sessionId, reason: 'unsupported' });
-      continue;
-    }
-    const debounceKey = `${agentId}\u0000${prompt}`;
-    const recent = recentAssign.get(debounceKey);
-    if (recent && now - recent.at < ASSIGN_DEBOUNCE_MS) {
-      result.commandIds.push(recent.commandId);
       continue;
     }
     const pendingSame = findPendingSubmission((sub) => {
@@ -172,11 +138,10 @@ export function assignTaskToSelection(rawPrompt: string): AssignResult {
       agentId: asAgentId(agentId),
       instruction: { prompt },
     });
-    recentAssign.set(debounceKey, { at: now, commandId });
     dispatch({
       envelope,
       sessionId,
-      createdAt: now,
+      createdAt: Date.now(),
       status: { kind: 'pending' },
     });
     result.commandIds.push(commandId);
@@ -186,7 +151,7 @@ export function assignTaskToSelection(rawPrompt: string): AssignResult {
 
 function activePending(kind: TaskCommandKind, taskId: TaskId): SubmissionRecord | undefined {
   return findPendingSubmission(
-    (sub) => submissionKind(sub) === kind && submissionTaskId(sub) === taskId,
+    (sub) => sub.envelope.command.kind === kind && submissionTaskId(sub) === taskId,
   );
 }
 
@@ -209,9 +174,8 @@ export function taskCommand(kind: TaskCommandKind, taskId: TaskId): CommandId | 
   return envelope.commandId;
 }
 
-/** Test-only reset of the transport binding and click debounce. */
+/** Test-only reset of the transport binding and command store. */
 export function resetCommandTransport(): void {
   transport = undefined;
-  recentAssign.clear();
   useCommand.getState().reset();
 }

@@ -11,10 +11,6 @@ import { handleCommandSocketMessage, handleSocketClose, handleSocketOpen } from 
 
 let current: WebSocket | undefined;
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 /** WS connection with auto-reconnect; the snapshot on each connection overwrites state. */
 export function connectWorld(): void {
   const protocol = location.protocol === 'https:' ? 'wss' : 'ws';
@@ -41,12 +37,10 @@ export function connectWorld(): void {
     };
     socket.onmessage = (msg) => {
       const raw: unknown = JSON.parse(String(msg.data));
-      if (isRecord(raw)) {
-        const commandMessage = parseCommandSocketMessage(raw);
-        if (commandMessage) {
-          handleCommandSocketMessage(commandMessage);
-          return;
-        }
+      const commandMessage = parseCommandSocketMessage(raw);
+      if (commandMessage) {
+        handleCommandSocketMessage(commandMessage);
+        return;
       }
       useWorld.getState().apply(raw as GameEvent);
     };

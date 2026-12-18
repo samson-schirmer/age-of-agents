@@ -207,7 +207,7 @@ async function runLevel({ agents, seed, durationMs, warmupMs, loopMs, chromium }
     const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1 });
     const page = await context.newPage();
     page.setDefaultTimeout(180000);
-    await page.goto(url, { waitUntil: 'domcontentloaded' });
+    await page.goto(`${url}/?eval=1`, { waitUntil: 'domcontentloaded' });
 
     await page.waitForFunction(
       (expected) => {

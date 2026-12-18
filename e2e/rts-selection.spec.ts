@@ -374,6 +374,33 @@ test.describe('RTS selection interactions', () => {
     expect(await page.evaluate(() => window.__aoaEval!.worldSummary())).toEqual(beforeWorld);
   });
 
+  test('clicks a building to inspect it and a unit click takes priority', async ({ page }) => {
+    await loadScene(page);
+    // Central Citadel roof on the fixture scene, away from unit spawns and HUD panels.
+    await page.mouse.click(720, 380);
+    await page.waitForFunction(() => Boolean(window.__aoaEval?.metrics().selectedBuildingId), null, {
+      timeout: 5000,
+    });
+    await expect
+      .poll(async () => (await page.evaluate(() => window.__aoaEval!.metrics())).selectedBuildingId)
+      .toBe('citadel');
+    let metrics = await page.evaluate(() => window.__aoaEval!.metrics());
+    expect((await selection(page)).selectedSessionIds).toEqual([]);
+    expect(metrics.selectedCount).toBe(0);
+    await expect(page.locator('.sidepanel')).toBeVisible();
+
+    const [unit] = await pickClickableUnits(page, 1);
+    await page.mouse.click(unit.x, unit.y);
+    await page.waitForFunction(
+      (id) => window.__aoaEval?.metrics().selectedSessionId === id,
+      unit.id,
+      { timeout: 5000 },
+    );
+    metrics = await page.evaluate(() => window.__aoaEval!.metrics());
+    expect(metrics.selectedBuildingId).toBeUndefined();
+    expect(metrics.selectedCount).toBeGreaterThan(0);
+  });
+
   test('drag-box selects multiple heroes enclosed in one box', async ({ page }) => {
     await loadScene(page);
     await waitForCommandAgents(page, 5);

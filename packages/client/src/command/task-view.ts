@@ -7,10 +7,7 @@ import type {
 } from '@agent-citadel/shared';
 import {
   submissionAgentId,
-  submissionCommandId,
-  submissionKind,
   submissionPrompt,
-  submissionReceipt,
   submissionTaskId,
   taskReferencesCommand,
   type CommandStateData,
@@ -72,7 +69,9 @@ export interface TaskView {
 function taskForSubmission(submission: SubmissionRecord, data: TaskViewData): TaskSnapshot | undefined {
   const taskId = submissionTaskId(submission);
   if (taskId && data.tasks[taskId]) return data.tasks[taskId];
-  return Object.values(data.tasks).find((task) => taskReferencesCommand(task, submissionCommandId(submission)));
+  return Object.values(data.tasks).find((task) =>
+    taskReferencesCommand(task, submission.envelope.commandId),
+  );
 }
 
 function phaseFor(submission: SubmissionRecord | undefined, task: TaskSnapshot | undefined): TaskPhase {
@@ -92,7 +91,8 @@ function buildSteps(
   task: TaskSnapshot | undefined,
   phase: TaskPhase,
 ): PhaseStep[] {
-  const receipt = submission ? submissionReceipt(submission) : undefined;
+  const receipt =
+    submission && 'receipt' in submission.status ? submission.status.receipt : undefined;
   const receiverAt = receipt?.at ?? task?.createdAt;
   const acknowledged = Boolean(submission?.status.kind === 'acknowledged' || task);
   const queuedAt = task ? phaseTime(task, 'queued') ?? (task.state === 'queued' ? task.createdAt : undefined) : undefined;
@@ -134,7 +134,7 @@ function toView(
   submission: SubmissionRecord | undefined,
   data: TaskViewData,
 ): TaskView | undefined {
-  const commandId = submission ? submissionCommandId(submission) : undefined;
+  const commandId = submission?.envelope.commandId;
   const key = task?.taskId ?? commandId;
   if (!key) return undefined;
   const sessionId = submission?.sessionId ?? (task ? data.agents[task.agentId]?.observedSessionId : undefined);
@@ -144,13 +144,14 @@ function toView(
   const phase = phaseFor(submission, task);
   const action = task ? taskActionFor(task) : undefined;
   const actionCapability = action ? commandActionState(providerId, data.providers, action) : 'unsupported';
-  const receipt = submission ? submissionReceipt(submission) : undefined;
+  const receipt =
+    submission && 'receipt' in submission.status ? submission.status.receipt : undefined;
   return {
     key,
     commandId: commandId ?? task?.createdByCommandId,
     taskId: task?.taskId,
     runId: task?.runId,
-    kind: submission ? submissionKind(submission) : 'assign-task',
+    kind: submission?.envelope.command.kind ?? 'assign-task',
     prompt: (submission ? submissionPrompt(submission) : undefined) ?? task?.prompt ?? '',
     sessionId,
     agentId: task?.agentId ?? submissionAgent,
@@ -187,7 +188,7 @@ export function buildTaskViews(selectedSessionIds: readonly string[], data: Task
   const coveredTaskIds = new Set<string>();
 
   for (const submission of Object.values(data.submissions)) {
-    if (submissionKind(submission) !== 'assign-task') continue;
+    if (submission.envelope.command.kind !== 'assign-task') continue;
     const task = taskForSubmission(submission, data);
     const view = toView(task, submission, data);
     if (!view || !view.sessionId || !selected.has(view.sessionId)) continue;

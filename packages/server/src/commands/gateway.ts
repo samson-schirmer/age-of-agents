@@ -953,9 +953,11 @@ export class CommandGateway {
    * another world's retained delta history.
    */
   resync(
-    request: { sinceRevision?: number; worldId?: WorldId } = {},
-    reason: 'connect' | 'request' = 'request',
+    request: { sinceRevision?: number; worldId?: WorldId; kind?: 'subscribe' | 'resync' } = {},
   ): CommandEventV1 {
+    // A command-subscribe always follows a socket opening (fresh or reconnect);
+    // an explicit command-resync is a request, whether or not it resumes a revision.
+    const reason = request.kind === 'subscribe' ? 'connect' : 'request';
     const result = buildResyncResponse({
       worldId: this.worldId,
       revision: this.revision,

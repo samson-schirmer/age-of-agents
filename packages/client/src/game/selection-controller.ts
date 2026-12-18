@@ -22,6 +22,8 @@ export interface SelectionControllerOptions {
   unitPoints: () => SelectionUnitPoint[];
   /** Click hit radius in screen pixels at the current zoom. */
   hitRadius: () => number;
+  /** Resolves a canvas-visible click point to a building id, or undefined for terrain. */
+  buildingAt?: (point: ScreenPoint) => string | undefined;
 }
 
 interface DragState {
@@ -43,7 +45,6 @@ interface DragState {
 export class SelectionController {
   private readonly boxEl: HTMLDivElement;
   private drag: DragState | undefined;
-  private suppressedPointerId: number | undefined;
   private disposed = false;
 
   constructor(private readonly opts: SelectionControllerOptions) {
@@ -62,18 +63,9 @@ export class SelectionController {
     opts.host.appendChild(this.boxEl);
     opts.canvas.addEventListener('pointerdown', this.onDown);
     opts.canvas.addEventListener('contextmenu', this.onContextMenu);
-    // Capture so box-drag suppression and empty-terrain clearing happen before
-    // Pixi's target-phase building pointertap on the same pointerup.
-    window.addEventListener('pointermove', this.onMove, true);
-    window.addEventListener('pointerup', this.onUp, true);
-    window.addEventListener('pointercancel', this.onCancel, true);
-  }
-
-  /** True for the pointer that just finished a box drag, so its building tap does not override the box. */
-  shouldSuppressClick(pointerId: number): boolean {
-    if (this.suppressedPointerId !== pointerId) return false;
-    this.suppressedPointerId = undefined;
-    return true;
+    window.addEventListener('pointermove', this.onMove);
+    window.addEventListener('pointerup', this.onUp);
+    window.addEventListener('pointercancel', this.onCancel);
   }
 
   destroy(): void {
@@ -81,9 +73,9 @@ export class SelectionController {
     this.disposed = true;
     this.opts.canvas.removeEventListener('pointerdown', this.onDown);
     this.opts.canvas.removeEventListener('contextmenu', this.onContextMenu);
-    window.removeEventListener('pointermove', this.onMove, true);
-    window.removeEventListener('pointerup', this.onUp, true);
-    window.removeEventListener('pointercancel', this.onCancel, true);
+    window.removeEventListener('pointermove', this.onMove);
+    window.removeEventListener('pointerup', this.onUp);
+    window.removeEventListener('pointercancel', this.onCancel);
     this.boxEl.remove();
     this.drag = undefined;
   }
@@ -100,7 +92,6 @@ export class SelectionController {
 
   private readonly onDown = (event: PointerEvent): void => {
     if (event.button !== 0) return;
-    this.suppressedPointerId = undefined;
     this.drag = {
       pointerId: event.pointerId,
       pointerType: event.pointerType,
@@ -129,10 +120,7 @@ export class SelectionController {
     this.hideBox();
     if (drag.dragging) {
       // Touch drags pan the camera; only a tap selects on touch.
-      if (drag.pointerType !== 'touch') {
-        this.suppressedPointerId = drag.pointerId;
-        this.commitBoxSelection(drag);
-      }
+      if (drag.pointerType !== 'touch') this.commitBoxSelection(drag);
       return;
     }
     this.commitClick(drag);
@@ -155,24 +143,29 @@ export class SelectionController {
     return out;
   }
 
+  /**
+   * Resolves one click in priority order (unit, then building, then terrain)
+   * and writes the store once so no trailing tap handler can overwrite it.
+   */
   private commitClick(drag: DragState): void {
     const state = useWorld.getState();
     const rect = this.opts.canvas.getBoundingClientRect();
-    const visible = clickableUnitPoints(
-      this.selectablePoints(),
-      rect,
-      (clientX, clientY) => document.elementFromPoint(clientX, clientY) === this.opts.canvas,
-    );
+    const isCanvasAt = (clientX: number, clientY: number): boolean =>
+      document.elementFromPoint(clientX, clientY) === this.opts.canvas;
+    const visible = clickableUnitPoints(this.selectablePoints(), rect, isCanvasAt);
     const hit = nearestUnit(visible, drag.current, this.opts.hitRadius());
     if (hit) {
-      // A unit can stand over a building; its click must not fall through to the building tap.
-      this.suppressedPointerId = drag.pointerId;
       if (drag.shift) state.toggleSelect(hit.id);
       else state.select(hit.id);
       return;
     }
-    // A plain click on empty terrain clears selection; a building's own tap
-    // handler replaces it with building selection when that click landed there.
+    const buildingId = isCanvasAt(rect.left + drag.current.x, rect.top + drag.current.y)
+      ? this.opts.buildingAt?.(drag.current)
+      : undefined;
+    if (buildingId) {
+      state.selectBuilding(buildingId);
+      return;
+    }
     if (!drag.shift) state.clearSelection();
   }
 
