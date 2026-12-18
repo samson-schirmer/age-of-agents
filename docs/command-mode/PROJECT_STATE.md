@@ -24,8 +24,8 @@ Last updated: 2026-12-18 (Phase 1 command core complete locally; pending indepen
 
 ## Verified Phase 1 facts
 
-- `npm test`: exit 0, 100 files / 645 tests passed (server 63 / 412, client 37 / 233). New command-core
-  coverage: 3 server test files / 31 tests (`command-contracts.test.ts`, `command-gateway.test.ts`,
+- `npm test`: exit 0, 100 files / 646 tests passed (server 63 / 413, client 37 / 233). New command-core
+  coverage: 3 server test files / 32 tests (`command-contracts.test.ts`, `command-gateway.test.ts`,
   `command-server.test.ts`) covering schema validation, accepted-before-completed receipts, duplicate
   command one-run idempotency, cancel/failure/retry transitions, bounded queue backpressure, reconnect
   snapshot/delta and history-gap fallback, capability gating, authorization, telemetry hooks, persistence

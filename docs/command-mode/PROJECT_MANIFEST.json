@@ -339,15 +339,15 @@
       "npmTest": {
         "exit": 0,
         "files": 100,
-        "tests": 645,
+        "tests": 646,
         "serverFiles": 63,
-        "serverTests": 412,
+        "serverTests": 413,
         "clientFiles": 37,
         "clientTests": 233
       },
       "newCommandTests": {
         "files": 3,
-        "tests": 31
+        "tests": 32
       }
     },
     "executionModes": [

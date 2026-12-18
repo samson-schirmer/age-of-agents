@@ -271,6 +271,7 @@ export class CommandGateway {
     receiptBase: EventBase,
     task: TaskSnapshot,
     taskEvent: TaskStateEvent,
+    onCommitted?: () => void,
   ): void {
     receipt.at = receiptBase.at;
     const receiptEvent: CommandReceiptEvent = {
@@ -307,6 +308,7 @@ export class CommandGateway {
     }
     this.commands.set(receipt.commandId, stored);
     this.tasks.set(task.taskId, task);
+    onCommitted?.();
     this.dispatchDelta(receiptEvent);
     this.dispatchDelta(taskEvent);
     this.emitTaskTransitionTelemetry(taskEvent);
@@ -628,8 +630,6 @@ export class CommandGateway {
       );
     }
     if (task.state === 'queued') {
-      const index = this.queue.indexOf(task.taskId);
-      if (index >= 0) this.queue.splice(index, 1);
       const receiptBase = this.advance();
       const taskBase = this.advance();
       const accepted = this.receipt(env, true, false, 'accepted', { ...common, runId: task.runId });
@@ -651,6 +651,10 @@ export class CommandGateway {
         receiptBase,
         cancelled.updated,
         cancelled.event,
+        () => {
+          const index = this.queue.indexOf(task.taskId);
+          if (index >= 0) this.queue.splice(index, 1);
+        },
       );
       this.emitTelemetry({
         name: 'command.accepted',
@@ -696,14 +700,26 @@ export class CommandGateway {
         },
         base: taskBase,
       });
-      this.commitAcceptedCommand(
-        accepted,
-        fingerprint,
-        env.command.kind,
-        receiptBase,
-        cancelled.updated,
-        cancelled.event,
-      );
+      try {
+        this.commitAcceptedCommand(
+          accepted,
+          fingerprint,
+          env.command.kind,
+          receiptBase,
+          cancelled.updated,
+          cancelled.event,
+        );
+      } catch (err) {
+        // The cancel was not journaled, so restore the active run and restart
+        // the provider work that cancelRun stopped before rethrowing.
+        this.active.set(task.runId, activeRun);
+        try {
+          adapter.startRun(cloneTask(task), task.runId, this.runCallbacks());
+        } catch {
+          /* Persistence failure propagates; active entry is already restored. */
+        }
+        throw err;
+      }
       this.emitTelemetry({
         name: 'command.accepted',
         at: accepted.at,
@@ -842,13 +858,8 @@ export class CommandGateway {
     this.active.set(task.runId, { taskId: task.taskId, runId: task.runId });
     this.transitionTask(task, 'running', { reason: 'started' });
     const running = this.tasks.get(task.taskId)!;
-    const callbacks: RunCallbacks = {
-      completed: (runId, summary) => this.onRunCompleted(runId, summary),
-      failed: (runId, error) => this.onRunFailed(runId, error),
-      cancelled: (runId, reason) => this.onRunCancelledByProvider(runId, reason),
-    };
     try {
-      adapter.startRun(cloneTask(running), running.runId, callbacks);
+      adapter.startRun(cloneTask(running), running.runId, this.runCallbacks());
     } catch (err) {
       const activeRun = this.active.get(running.runId);
       if (activeRun) {
@@ -863,6 +874,14 @@ export class CommandGateway {
         this.drainQueue();
       }
     }
+  }
+
+  private runCallbacks(): RunCallbacks {
+    return {
+      completed: (runId, summary) => this.onRunCompleted(runId, summary),
+      failed: (runId, error) => this.onRunFailed(runId, error),
+      cancelled: (runId, reason) => this.onRunCancelledByProvider(runId, reason),
+    };
   }
 
   private activeTaskForRun(runId: RunId): TaskSnapshot | undefined {

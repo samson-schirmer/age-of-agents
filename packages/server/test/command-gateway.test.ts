@@ -1017,4 +1017,67 @@ describe('command gateway: telemetry hooks and persistence boundary', () => {
     expect(cancelWrite?.task).toMatchObject({ taskId: secondTaskId, state: 'cancelled' });
   });
 
+  it('restores queue and active run when a cancel journal append fails', () => {
+    const inner = new InMemoryCommandPersistence();
+    let failNextAccepted = false;
+    const persistence: CommandPersistence = {
+      load: (worldId) => inner.load(worldId),
+      append: (worldId, entry) => {
+        if (failNextAccepted && entry.kind === 'command' && entry.command.receipt.accepted) {
+          failNextAccepted = false;
+          throw new Error('cancel journal failed');
+        }
+        inner.append(worldId, entry);
+      },
+    };
+    const { gateway, scheduler, agentId } = make({
+      gateway: { persistence, maxConcurrency: 1, maxQueueSize: 2 },
+    });
+    const running = gateway.handleCommand(assignEnvelope('cmd-c1', agentId, 'running task'), { authorized: true });
+    const queued = gateway.handleCommand(assignEnvelope('cmd-c2', agentId, 'queued task'), { authorized: true });
+    expect(running.receipt?.accepted).toBe(true);
+    expect(queued.receipt?.accepted).toBe(true);
+    const runningTaskId = running.receipt!.taskId!;
+    const runningRunId = running.receipt!.runId!;
+    const queuedTaskId = queued.receipt!.taskId!;
+    expect(scheduler.pending()).toHaveLength(1);
+    expect(gateway.state().queue).toMatchObject({ queued: 1, running: 1 });
+
+    failNextAccepted = true;
+    expect(() =>
+      gateway.handleCommand(cancelEnvelope('cmd-c3', queuedTaskId, queued.receipt!.runId!, 'cancel queued'), {
+        authorized: true,
+      }),
+    ).toThrow('cancel journal failed');
+    expect(gateway.state().tasks.find((task) => task.taskId === queuedTaskId)?.state).toBe('queued');
+    expect(gateway.state().queue).toMatchObject({ queued: 1, running: 1 });
+    const cancelQueuedRetry = gateway.handleCommand(
+      cancelEnvelope('cmd-c3', queuedTaskId, queued.receipt!.runId!, 'cancel queued'),
+      { authorized: true },
+    );
+    expect(cancelQueuedRetry.receipt).toMatchObject({ accepted: true, duplicate: false });
+    expect(gateway.state().tasks.find((task) => task.taskId === queuedTaskId)?.state).toBe('cancelled');
+    expect(gateway.state().queue).toMatchObject({ queued: 0, running: 1 });
+
+    failNextAccepted = true;
+    expect(() =>
+      gateway.handleCommand(cancelEnvelope('cmd-c4', runningTaskId, runningRunId, 'cancel running'), {
+        authorized: true,
+      }),
+    ).toThrow('cancel journal failed');
+    expect(gateway.state().tasks.find((task) => task.taskId === runningTaskId)).toMatchObject({
+      state: 'running',
+      runId: runningRunId,
+    });
+    expect(gateway.state().queue).toMatchObject({ queued: 0, running: 1 });
+    expect(scheduler.pending()).toHaveLength(1);
+    const cancelRunningRetry = gateway.handleCommand(
+      cancelEnvelope('cmd-c4', runningTaskId, runningRunId, 'cancel running'),
+      { authorized: true },
+    );
+    expect(cancelRunningRetry.receipt).toMatchObject({ accepted: true, duplicate: false });
+    expect(gateway.state().tasks.find((task) => task.taskId === runningTaskId)?.state).toBe('cancelled');
+    expect(scheduler.pending()).toHaveLength(0);
+  });
+
 });
