@@ -40,6 +40,21 @@ export function unitsInBox<T extends ScreenPoint>(units: readonly T[], box: BoxR
   );
 }
 
+export function clickableUnitPoints<T extends ScreenPoint>(
+  units: readonly T[],
+  rect: { left: number; top: number; width: number; height: number },
+  isCanvasAt: (clientX: number, clientY: number) => boolean,
+): T[] {
+  return units.filter(
+    (unit) =>
+      unit.x >= 0 &&
+      unit.y >= 0 &&
+      unit.x <= rect.width &&
+      unit.y <= rect.height &&
+      isCanvasAt(rect.left + unit.x, rect.top + unit.y),
+  );
+}
+
 export function nearestUnit<T extends ScreenPoint>(
   units: readonly T[],
   point: ScreenPoint,

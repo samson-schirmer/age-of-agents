@@ -225,6 +225,8 @@ test.describe('RTS instruction lifecycle in the demo simulation', () => {
     await page.getByTestId('assign-button').click();
     await expect(rowFor(page, offlinePrompt)).toHaveCount(1, { timeout: 2000 });
     await expect(rowFor(page, offlinePrompt)).toHaveAttribute('data-state', 'pending');
+    await expect(rowFor(page, offlinePrompt)).toHaveAttribute('data-execution', 'simulated');
+    await expect(rowFor(page, offlinePrompt).getByTestId('task-simulated')).toBeVisible();
     await expect(rowFor(page, offlinePrompt).getByTestId('waiting-connection')).toBeVisible();
     const pending = await page.evaluate(
       (prompt) => window.__aoaEval!.commands().submissions.filter((sub) => sub.prompt === prompt),

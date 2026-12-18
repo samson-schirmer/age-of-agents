@@ -3,6 +3,7 @@ import type { HeroSnapshot } from '@agent-citadel/shared';
 import { useWorld } from '../src/store';
 import {
   clampBoxToBounds,
+  clickableUnitPoints,
   isDragGesture,
   nearestUnit,
   normalizeBox,
@@ -143,5 +144,21 @@ describe('selection geometry across zoom and camera offsets', () => {
 
   it('clamps the selection box to the canvas bounds', () => {
     expect(clampBoxToBounds(normalizeBox(-20, -10, 30, 40), 100, 80)).toEqual({ x: 0, y: 0, w: 30, h: 40 });
+  });
+
+  it('click hit-testing ignores off-canvas and HUD-covered units', () => {
+    const rect = { left: 40, top: 20, width: 800, height: 600 };
+    const candidates = [
+      { id: 'visible', x: 300, y: 200 },
+      { id: 'covered', x: 320, y: 220 },
+      { id: 'off', x: 900, y: 220 },
+    ];
+    const visible = clickableUnitPoints(
+      candidates,
+      rect,
+      (clientX, clientY) => !(clientX === 360 && clientY === 240),
+    );
+    expect(visible.map((unit) => unit.id)).toEqual(['visible']);
+    expect(nearestUnit(visible, { x: 319, y: 219 }, 40)?.id).toBe('visible');
   });
 });

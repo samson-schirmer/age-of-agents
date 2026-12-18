@@ -222,12 +222,14 @@ describe('command submission lifecycle from server events', () => {
     let views = buildTaskViews([SESSION], useCommand.getState());
     expect(views).toHaveLength(1);
     expect(views[0].phase).toBe('pending');
+    expect(views[0].execution).toBe('simulated');
     expect(views[0].steps.find((step) => step.phase === 'pending')?.reached).toBe(true);
     expect(views[0].steps.find((step) => step.phase === 'acknowledged')?.reached).toBe(false);
 
     handleCommandSocketMessage({ type: 'command-event', event: receiptEvent(commandId) });
     views = buildTaskViews([SESSION], useCommand.getState());
     expect(views[0].phase).toBe('acknowledged');
+    expect(views[0].execution).toBe('simulated');
     expect(views[0].steps.find((step) => step.phase === 'acknowledged')?.reached).toBe(true);
     expect(useCommand.getState().submissions[commandId].receipt?.accepted).toBe(true);
 
@@ -284,6 +286,7 @@ describe('command submission lifecycle from server events', () => {
     });
     const views = buildTaskViews([SESSION], useCommand.getState());
     expect(views[0].phase).toBe('rejected');
+    expect(views[0].execution).toBe('simulated');
     expect(views[0].submission?.rejectionCode).toBe('capability-unsupported');
     expect(views[0].steps.find((step) => step.phase === 'rejected')?.reached).toBe(true);
     expect(useCommand.getState().submissions[commandId].transportPending).toBe(false);

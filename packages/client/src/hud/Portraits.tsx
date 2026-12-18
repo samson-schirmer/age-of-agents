@@ -6,7 +6,7 @@ import { ProviderEmblem } from './ProviderEmblem';
 
 export function Portraits() {
   const heroes = useWorld((s) => s.heroes);
-  const selected = useWorld((s) => s.selectedSessionId);
+  const selectedIds = useWorld((s) => s.selectedSessionIds);
   const select = useWorld((s) => s.select);
   const toggleSelect = useWorld((s) => s.toggleSelect);
   const t = useUi();
@@ -18,7 +18,7 @@ export function Portraits() {
     <div className="hud-panel portraits">
       {list.map((hero) => {
         const cssColor = teamColorHex(hero.teamColor);
-        const isSel = selected === hero.sessionId;
+        const isSel = selectedIds.includes(hero.sessionId);
         return (
           <div
             key={hero.sessionId}

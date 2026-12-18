@@ -174,7 +174,9 @@ export function buildTaskViews(selectedSessionIds: readonly string[], data: Comm
       sessionId,
       agentId: task?.agentId ?? submission.agentId,
       phase,
-      execution: task?.execution,
+      // Before the first task event there is no task snapshot yet; the
+      // provider descriptor still tells the panel this is a simulated run.
+      execution: task?.execution ?? (providerId ? data.providers[providerId]?.execution : undefined),
       providerId,
       attempt: task?.attempt ?? 1,
       duplicate: submission.receipt?.duplicate === true,

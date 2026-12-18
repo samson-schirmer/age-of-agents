@@ -260,10 +260,12 @@ watchers, pending-question/permission flows, loopback-only binding and session-t
 
 ### Delivered behavior
 
-- Click selects/inspects a unit (peon clicks map to their parent session), shift-click adds/removes,
-  selected indicators and side-panel summaries show, Clear selection/Escape/empty-terrain clicks clear
-  them, and selection never mutates hero execution snapshots. Left drag draws a DOM selection box and
-  selects units across wheel/button zoom and middle/right camera pan; box drags suppress building taps.
+- Click selects/inspects a visible unit (off-canvas and HUD-occluded points are excluded before
+  hit-testing; peon clicks map to their parent session), shift-click adds/removes, selected rings,
+  summary chips and portrait highlights show for every selected unit, Clear selection/Escape/empty-terrain
+  clicks clear them, and selection never mutates hero execution snapshots. Left drag draws a DOM selection
+  box and selects units across wheel/button zoom and middle/right camera pan, including multiple heroes in
+  one box; box drags suppress building taps.
 - Ctrl+1–9 assigns the current selection to control groups, 1–9 recalls them, and editable fields
   (`input`, `textarea`, `select`, `contenteditable`, textbox/combobox roles) ignore game shortcuts and
   keep default browser handling; outside editable targets Ctrl+1–9/1–9 intentionally preventDefault
@@ -273,7 +275,8 @@ watchers, pending-question/permission flows, loopback-only binding and session-t
   and show no simulation label.
 - Assigning an instruction to selected demo units sends versioned commands only for supported providers,
   shows pending locally and then pending → acknowledged → queued → running → terminal/completed/cancelled/
-  failed/rejected states from real command events, labels simulated execution, cancels queued/running
+  failed/rejected states from real command events, labels simulated execution (including pending and
+  rejected rows via the provider descriptor before a task exists), cancels queued/running
   runs, retries failed/cancelled tasks as a new run on the same task with a new run id, deduplicates fast
   duplicate clicks/pending identical assigns, and keeps one task/run across offline pending resend and
   reconnect resync. A restarted server is a new world: its snapshot drops stale tasks/history and an
@@ -284,12 +287,12 @@ watchers, pending-question/permission flows, loopback-only binding and session-t
 
 ### Tests and evidence
 
-- `npm test`: exit 0; server 65 files / 417 tests, client 41 files / 262 tests (106 files / 679 tests).
+- `npm test`: exit 0; server 65 files / 417 tests, client 41 files / 263 tests (106 files / 680 tests).
   New test files: `packages/client/tests/{selection,control-groups,command-store,command-capabilities}.test.ts`
-  (29 tests) and `packages/server/test/{command-cli-args,command-resync-world}.test.ts` (4 tests);
+  (30 tests) and `packages/server/test/{command-cli-args,command-resync-world}.test.ts` (4 tests);
   `command-contracts.test.ts` extends resync-request validation for the optional `worldId`.
-- Repeated rounds: edited/new unit tests ran 10 rounds in a row with no retries (client 4 files / 29
-  tests, server 3 files / 11 tests; 10/10 rounds passed). New RTS selection/command E2E specs (10 tests)
+- Repeated rounds: edited/new unit tests ran 10 rounds in a row with no retries (client 4 files / 30
+  tests, server 3 files / 11 tests; 10/10 rounds passed). New RTS selection/command E2E specs (11 tests)
   ran in 10 fresh rounds and passed 10/10; the visual spec ran with `--repeat-each=10` (40 tests, 1.4m)
   and all passed. Logs: `evidence/unit-repeats-10x.log`, `evidence/rts-e2e-repeats-10x.log`,
   `evidence/visual-repeats-10x.log`.
@@ -298,9 +301,10 @@ watchers, pending-question/permission flows, loopback-only binding and session-t
   in resubscribe, CLI fail-first always succeeding, dropped validator `worldId`, and an unguarded
   cross-world resync (server test saw `resync-delta` instead of `resync-snapshot`), plus E2E breaks for
   click-select, shift-box selection, cancel, editable-shortcut guard and rebuilt-CLI failure/retry.
-  Logs: `evidence/mutation.log`, `evidence/mutation-e2e.log`, `evidence/mutation-e2e-server.log`.
-- `npm run test:e2e` (`npm run build && playwright test`): exit 0, 22 tests passed in 1.3 min — 8 existing
-  preservation tests, 10 new RTS selection/command/observation/restart tests, and 4 visual baselines.
+  Logs: `evidence/mutation.log`, `evidence/mutation-e2e.log`, `evidence/mutation-e2e-server.log`,
+  `evidence/mutation-fix.log`.
+- `npm run test:e2e` (`npm run build && playwright test`): exit 0, 23 tests passed — 8 existing
+  preservation tests, 11 new RTS selection/command/observation/restart tests, and 4 visual baselines.
 - Visual baselines at 1440×900 in both themes: default `demo-{fantasy,scifi}.png` unchanged; selected
   `demo-{fantasy,scifi}-selected.png` regenerated with the command panel visible and inspected (no
   clipping/overlap; selected chips, capability badge, instruction field and Clear selection fit between

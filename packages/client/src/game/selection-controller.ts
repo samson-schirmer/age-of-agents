@@ -1,6 +1,7 @@
 import { useWorld } from '../store';
 import {
   clampBoxToBounds,
+  clickableUnitPoints,
   isDragGesture,
   nearestUnit,
   normalizeBox,
@@ -148,7 +149,13 @@ export class SelectionController {
 
   private commitClick(drag: DragState): void {
     const state = useWorld.getState();
-    const hit = nearestUnit(this.selectablePoints(), drag.current, this.opts.hitRadius());
+    const rect = this.opts.canvas.getBoundingClientRect();
+    const visible = clickableUnitPoints(
+      this.selectablePoints(),
+      rect,
+      (clientX, clientY) => document.elementFromPoint(clientX, clientY) === this.opts.canvas,
+    );
+    const hit = nearestUnit(visible, drag.current, this.opts.hitRadius());
     if (hit) {
       if (drag.shift) state.toggleSelect(hit.id);
       else state.select(hit.id);

@@ -20,6 +20,12 @@ let transport: TransportSend | undefined;
 const ASSIGN_DEBOUNCE_MS = 300;
 const recentAssign = new Map<string, { at: number; commandId: CommandId }>();
 
+function pruneRecentAssign(now: number): void {
+  for (const [key, entry] of recentAssign) {
+    if (now - entry.at >= ASSIGN_DEBOUNCE_MS) recentAssign.delete(key);
+  }
+}
+
 export function newCommandId(): CommandId {
   const cryptoObj = globalThis.crypto as Crypto | undefined;
   const raw =
@@ -110,6 +116,7 @@ export function assignTaskToSelection(rawPrompt: string): AssignResult {
   const world = useWorld.getState();
   const command = useCommand.getState();
   const now = Date.now();
+  pruneRecentAssign(now);
   for (const sessionId of world.selectedSessionIds) {
     const capability = describeAgentCapability(sessionId, command.agents, command.providers);
     const action = capability.actionState['assign-task'];
