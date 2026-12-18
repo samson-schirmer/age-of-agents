@@ -36,6 +36,7 @@ export interface ShortcutInput {
   altKey: boolean;
   shiftKey: boolean;
   editable: boolean;
+  repeat?: boolean;
 }
 
 export type ShortcutAction =
@@ -66,9 +67,10 @@ function digitFrom(input: { key: string; code?: string }): number | undefined {
  * Control-group and selection shortcuts. Editable targets, dialogs and
  * Alt/Meta combos are ignored so typing and OS shortcuts keep working;
  * Ctrl+1-9, 1-9 and Escape are claimed only when the selection action changes
- * something.
+ * something. Held arrows repeat camera panning; repeats of other shortcuts are
+ * ignored.
  */
-export function resolveShortcut(input: ShortcutInput): ShortcutAction {
+function resolveShortcutOnce(input: ShortcutInput): ShortcutAction {
   if (input.editable) return null;
   if (input.altKey || input.metaKey) return null;
   if (input.ctrlKey) {
@@ -84,9 +86,13 @@ export function resolveShortcut(input: ShortcutInput): ShortcutAction {
   return digit === undefined ? null : { kind: 'recall-group', group: digit };
 }
 
+export function resolveShortcut(input: ShortcutInput): ShortcutAction {
+  const action = resolveShortcutOnce(input);
+  return input.repeat && action?.kind !== 'pan' ? null : action;
+}
+
 export function installGlobalShortcuts(): () => void {
   const onKeyDown = (event: KeyboardEvent): void => {
-    if (event.repeat) return;
     if (isDialogTarget(document.activeElement as ClosestLike | null)) return;
     const editable =
       isEditableTarget(event.target as EditableLike | null) ||
@@ -99,6 +105,7 @@ export function installGlobalShortcuts(): () => void {
       altKey: event.altKey,
       shiftKey: event.shiftKey,
       editable,
+      repeat: event.repeat,
     });
     if (!action) return;
     const world = useWorld.getState();

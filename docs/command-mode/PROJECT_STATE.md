@@ -30,9 +30,12 @@ Last updated: 2026-12-18 (Phase 2 playable demo RTS interactions complete locall
   New coverage: `selection.test.ts` (10), `control-groups.test.ts` (7), `command-capabilities.test.ts` (4),
   `command-store.test.ts` (10), `selection-controller.test.ts` (1), `command-cli-args.test.ts` (3), `command-resync-world.test.ts` (1); plus
   `command-contracts.test.ts` resync `worldId` validation assertions.
-- At the initial proof head (18733a7), edited/new unit tests repeated 10 of 10 rounds with no retries;
-  new RTS E2E specs and visual spec repeated 10 of 10 rounds with no retries (see `EVALUATION.md` and
-  evidence logs). Refreshed repeats at the current QA-hardened head remain owed before push.
+- Edited/new unit tests repeated 10 of 10 rounds at the initial proof head (18733a7) and again
+  at the QA-hardened head (`d5a9a3d`): client and server unit suites, RTS E2E specs (11 tests/round)
+  and visual spec (4 tests/round) each passed 10/10 rounds with no retries; 19 unit mutation checks
+  and 5 E2E mutation checks failed as expected with a restored build (logs
+  `evidence/proof-d5a9a3d-repeats-10x.log`, `evidence/proof-d5a9a3d-mutation-unit.log`,
+  `evidence/proof-d5a9a3d-mutation-e2e.log`; see `EVALUATION.md`).
 - Deliberate mutation checks failed as expected and passed after restore (selection math, editable guard,
   capability mapping, resync `worldId`, CLI fail-first, cross-world resync guard, E2E click/drag/cancel/
   shortcut/failure-retry breaks).
@@ -51,7 +54,8 @@ Last updated: 2026-12-18 (Phase 2 playable demo RTS interactions complete locall
   workspace `tsc` still fails only on pre-existing `TS7006` at `packages/server/src/server.ts:306`.
 - Evidence logs are in the task evidence folder (not committed): `unit-tests.log`, `unit-repeats-10x.log`,
   `full-e2e.log`, `rts-e2e-repeats-10x.log`, `visual-repeats-10x.log`, `bench-gate.log`, `bench-gate-fix.log`, `build.log`,
-  `server-typecheck.log`, `mutation.log`, `mutation-e2e.log`, `mutation-e2e-server.log`.
+  `server-typecheck.log`, `mutation.log`, `mutation-e2e.log`, `mutation-e2e-server.log`;
+  QA4 refreshed-head logs `proof-d5a9a3d-{build,unit,server-typecheck,full-e2e,repeats-10x,bench-gate,mutation-unit,mutation-e2e,run-summary}.log`.
 
 ## Verified Phase 1 and 0B facts (unchanged)
 

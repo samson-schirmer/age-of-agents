@@ -1,8 +1,11 @@
 import './_setup-localstorage'; // shortcuts reaches getGameView -> settings, which reads localStorage at init
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HeroSnapshot } from '@agent-citadel/shared';
 import { useWorld } from '../src/store';
-import { isEditableTarget, resolveShortcut } from '../src/shortcuts';
+import { installGlobalShortcuts, isEditableTarget, resolveShortcut } from '../src/shortcuts';
+
+const { panBy } = vi.hoisted(() => ({ panBy: vi.fn(() => true) }));
+vi.mock('../src/game/view', () => ({ getGameView: () => ({ panBy }) }));
 
 function hero(id: string): HeroSnapshot {
   return {
@@ -25,6 +28,11 @@ beforeEach(() => {
     selectedBuildingId: undefined,
     autofollow: false,
   });
+  panBy.mockClear();
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
 describe('control groups 1-9', () => {
@@ -100,5 +108,43 @@ describe('selection shortcut guards', () => {
 
   it('maps Escape to clear-selection only outside editing targets', () => {
     expect(resolveShortcut({ ...base, key: 'Escape' })).toEqual({ kind: 'clear-selection' });
+  });
+
+  it('repeats held arrow panning but ignores repeats of other shortcuts', () => {
+    expect(resolveShortcut({ ...base, key: 'ArrowRight', repeat: true })).toEqual({ kind: 'pan', dx: 96, dy: 0 });
+    expect(resolveShortcut({ ...base, key: '1', repeat: true })).toBeNull();
+    expect(resolveShortcut({ ...base, key: '1', ctrlKey: true, repeat: true })).toBeNull();
+    expect(resolveShortcut({ ...base, key: 'Escape', repeat: true })).toBeNull();
+  });
+
+  it('installed keydown listener forwards repeated arrows and drops repeated control-group keys', () => {
+    const listeners: Array<(event: KeyboardEvent) => void> = [];
+    vi.stubGlobal('window', {
+      addEventListener: (type: string, fn: (event: KeyboardEvent) => void) => {
+        if (type === 'keydown') listeners.push(fn);
+      },
+      removeEventListener: vi.fn(),
+    });
+    vi.stubGlobal('document', { activeElement: null });
+    useWorld.getState().setSelection(['h1']);
+    const uninstall = installGlobalShortcuts();
+
+    const heldArrow = {
+      key: 'ArrowRight', code: 'ArrowRight', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false,
+      repeat: true, target: null, preventDefault: vi.fn(),
+    } as unknown as KeyboardEvent;
+    listeners[0](heldArrow);
+    expect(panBy).toHaveBeenCalledWith(96, 0);
+    expect(heldArrow.preventDefault).toHaveBeenCalled();
+
+    const repeatedAssign = {
+      key: '1', code: 'Digit1', ctrlKey: true, metaKey: false, altKey: false, shiftKey: false,
+      repeat: true, target: null, preventDefault: vi.fn(),
+    } as unknown as KeyboardEvent;
+    listeners[0](repeatedAssign);
+    expect(useWorld.getState().controlGroups).toEqual({});
+    expect(repeatedAssign.preventDefault).not.toHaveBeenCalled();
+
+    uninstall();
   });
 });

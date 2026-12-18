@@ -303,7 +303,11 @@ watchers, pending-question/permission flows, loopback-only binding and session-t
   rounds passed). New RTS selection/command E2E specs (11 tests) ran in 10 fresh rounds and passed
   10/10; the visual spec ran with `--repeat-each=10` (40 tests, 1.5m) and all passed. Logs:
   `evidence/unit-repeats-10x.log`, `evidence/rts-e2e-repeats-10x.log`, `evidence/visual-repeats-10x.log`.
-  Those logs predate the later QA-hardened heads; refreshed repeats are required before push.
+  At the QA-hardened head (`d5a9a3d`) refreshed repeats passed 10/10 rounds for both unit suites
+  (client and server), RTS selection/command E2E specs (11 tests/round) and the visual spec
+  (4 tests/round); 19 unit mutation checks and 5 E2E mutation checks failed as expected with a
+  restored build (logs `evidence/proof-d5a9a3d-repeats-10x.log`,
+  `evidence/proof-d5a9a3d-mutation-unit.log`, `evidence/proof-d5a9a3d-mutation-e2e.log`).
 - Mutation checks against deliberately broken behavior failed as expected and passed after restore:
   empty box hit-testing, removed editable-target guard, observed→unsupported mapping, omitted `worldId`
   in resubscribe, CLI fail-first always succeeding, dropped validator `worldId`, and an unguarded
@@ -341,6 +345,7 @@ watchers, pending-question/permission flows, loopback-only binding and session-t
   `evidence/server-typecheck.log`.
 - Full unit log `evidence/unit-tests.log`; full E2E log `evidence/full-e2e.log`; repeat logs
   `evidence/unit-repeats-10x.log`, `evidence/rts-e2e-repeats-10x.log`, `evidence/visual-repeats-10x.log`.
+  QA4 refreshed-head logs `evidence/proof-d5a9a3d-{build,unit,server-typecheck,full-e2e,repeats-10x,bench-gate,mutation-unit,mutation-e2e,run-summary}.log`.
 
 ### Limitations and pre-existing defects carried
 
