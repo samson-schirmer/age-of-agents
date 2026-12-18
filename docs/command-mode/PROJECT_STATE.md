@@ -17,13 +17,14 @@ Last updated: 2026-12-17 (Phase 0B evaluation harness complete).
 
 ## Verified Phase 0B facts
 
-- `npm test`: exit 0, 97 files / 612 tests passed (server 60 files / 379 tests; client 37 files / 233 tests).
+- `npm test`: exit 0, 97 files / 614 tests passed (server 60 files / 381 tests; client 37 files / 233 tests).
   New coverage includes generator determinism pinned by golden digests, 15-case workload coverage across
   all presets with delivery faults, trace/property invariants, scripted replay, fault ordering, server
   WebSocket integration/resync, scheduled disconnect timers, iteration-boundary timestamp/state cleanup,
   simulated approval Allow/Deny outcomes and runner outcome accounting, engine burst/ambiguous-ack fault
   knobs, CLI fault normalization and flags, resource token totals, regression-gate pass/fail/missing-level
-  paths, client sequencing gate and store idempotency, plus a 500-agent load test (generate 63 ms,
+  paths (including peak server RSS comparison), client sequencing gate and store idempotency, plus a
+  500-agent load test (generate 63 ms,
   project 36 ms, 49,329 trace events).
 - `npm run test:e2e`: exit 0, 12 Playwright tests passed covering the simulation label, unit click
   selection/side panel/close, simulated permission Deny failing the task, theme switch, zoom controls,
@@ -40,10 +41,10 @@ Last updated: 2026-12-17 (Phase 0B evaluation harness complete).
   | 100 | 13.6 | 133.3 | 52.2 | 98.2 | 922.3 | 128 | 314.1 | 0 |
   | 500 | 10.6 | 133.4 | 91.4 | 134.1 | 1190.8 | 1371 | 1280.6 | 4171 |
 
-- `npm run bench:gate`: a fresh run (~31 s) reported REGRESSION GATE: PASS with 15.0/15.9/11.0 FPS and
-  117/129/1465 ms event-lag p95, and honestly reported TARGET MISSED for 60 FPS / 16.7 ms p95 at 20 agents
-  and 150 ms event-lag p95 at 500 agents. A crafted regression run exits 1 with violations and the same
-  target lines.
+- `npm run bench:gate`: a fresh run (~31 s) with server memory gated on peak RSS reported REGRESSION
+  GATE: PASS with 16.4/12.9/11.9 FPS and 112/127/1235 ms event-lag p95, and honestly reported TARGET
+  MISSED for 60 FPS / 16.7 ms p95 at 20 agents and 150 ms event-lag p95 at 500 agents. A crafted
+  regression run exits 1 with violations and the same target lines.
 - Root `npm run build`: exit 0; server workspace `tsc` still fails on the pre-existing `TS7006`.
 
 ## Phase 0A baseline facts (unchanged)

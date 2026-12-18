@@ -192,11 +192,12 @@ GPU is the WebGL renderer string plus `IOAccelerator` "Device Utilization %" sam
 | 500 | 10.6 | 133.4 | 60/65 | 91.4 | 134.1 | 1190.8 | 1371 | 1280.6 | 4.9 / 116.0 | 10 |
 
 500-agent `backlogEnd` was 4171 events at the end of the sampling window; duplicate/gap/resync counts at
-20 and 100 were zero. A second full run for the gate reported 15.0/15.9/11.0 FPS, 117/129/1465 ms event
-lag p95 and PASS against the recorded baseline.
+20 and 100 were zero. A fresh gate run after the peak-RSS repair reported 16.4/12.9/11.9 FPS,
+112/127/1235 ms event lag p95 and PASS against the recorded baseline.
 
 Regression gate (`eval/perf-gate.mjs` + `eval/perf-gates.json`): a fresh run fails when average FPS drops
-below 0.75× the baseline, p95 frame time exceeds 1.35×, JS heap/server/browser RSS exceed 1.3×, render lag
+below 0.75× the baseline, p95 frame time exceeds 1.35×, JS heap/browser RSS exceed 1.3×, peak server RSS
+(or end server RSS for older result shapes) exceeds 1.3×, render lag
 p95 exceeds 2.0×, or backlog exceeds `max(5, 1.5× baseline)`. A crafted regression (FPS 5 at 20 agents,
 browser RSS 2000 MB at 100, render p95 4000 ms and backlog 9000 at 500) exits 1 with a PASS/FAIL report;
 the unit test `benchmark-gate.test.ts` exercises each violation and the missing-level path. Absolute

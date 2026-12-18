@@ -264,9 +264,9 @@
       "npmTest": {
         "exit": 0,
         "files": 97,
-        "tests": 612,
+        "tests": 614,
         "serverFiles": 60,
-        "serverTests": 379,
+        "serverTests": 381,
         "clientFiles": 37,
         "clientTests": 233
       },
@@ -309,7 +309,7 @@
           "backlogEnd": 4171
         }
       },
-      "gate": "eval/perf-gate.mjs with eval/perf-gates.json; fresh run PASS, crafted regression exits 1",
+      "gate": "eval/perf-gate.mjs with eval/perf-gates.json; server RSS gated on peak RSS; fresh run PASS, crafted regression exits 1",
       "missedTargets": [
         "20 agents >= 60 FPS / <= 16.7 ms p95",
         "500 agents event lag p95 <= 150 ms"
