@@ -249,7 +249,7 @@ No real provider adapter, metered run or network call was added; demo runs use t
 - `npm test`: exit 0, 100 files / 646 tests passed (server 63 files / 413 tests; client 37 files / 233
   tests). New tests: 3 files / 32 tests.
 - Root `npm run build`: exit 0. Server workspace `tsc` still fails only on the pre-existing `TS7006` at
-  `packages/server/src/server.ts:306` (line moved by added server wiring; not introduced here).
+  `packages/server/src/server.ts:307` (line moved by added server wiring; not introduced here).
 - New command-core tests were run ten times in a row with no retries and mutation-checked against deliberately
   broken gateway/validator behavior; logs are kept in the task evidence folder.
 
@@ -344,8 +344,8 @@ watchers, pending-question/permission flows, loopback-only binding and session-t
   machine/settings) also `REGRESSION GATE: PASS`: 20 agents 13.63 FPS / 133.3 ms p95 / lag p95 116 ms;
   100 agents 14.24 FPS / 133.3 ms / 127 ms; 500 agents 11.3 FPS / 133.4 ms / lag p95 1466 ms with 4423
   backlog; peak server RSS 96.2 / 142.4 / 355.2 MB. The same absolute targets remain missed.
-- Root `npm run build`: exit 0 (client typecheck + Vite 848 modules, esbuild server bundle). The server
-  workspace `tsc` still fails only on the pre-existing `TS7006` at `packages/server/src/server.ts:306`;
+- Root `npm run build`: exit 0 (client typecheck + Vite 849 modules, esbuild server bundle). The server
+  workspace `tsc` still fails only on the pre-existing `TS7006` at `packages/server/src/server.ts:307`;
   `evidence/server-typecheck.log`.
 - Full unit log `evidence/unit-tests.log`; full E2E log `evidence/full-e2e.log`; repeat logs
   `evidence/unit-repeats-10x.log`, `evidence/rts-e2e-repeats-10x.log`, `evidence/visual-repeats-10x.log`.
