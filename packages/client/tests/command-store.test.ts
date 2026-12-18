@@ -223,9 +223,14 @@ describe('command submission lifecycle from server events', () => {
     expect(views).toHaveLength(1);
     expect(Object.keys(views[0]).sort()).toEqual([
       'action',
+      'actionCapability',
       'actionable',
+      'agentId',
+      'execution',
       'key',
       'phase',
+      'prompt',
+      'providerId',
       'sessionId',
       'steps',
       'submission',
@@ -301,8 +306,11 @@ describe('command submission lifecycle from server events', () => {
     });
     const views = buildTaskViews([SESSION], useCommand.getState());
     expect(views[0].phase).toBe('rejected');
-    expect(views[0].submission?.status.kind).toBe('rejected');
-    expect(views[0].submission?.status.receipt?.code).toBe('capability-unsupported');
+    expect(views[0].submission?.status).toMatchObject({
+      kind: 'rejected',
+      via: 'receipt',
+      receipt: { code: 'capability-unsupported' },
+    });
     expect(views[0].steps.find((step) => step.phase === 'rejected')?.reached).toBe(true);
     expect(useCommand.getState().submissions[commandId].status).toMatchObject({
       kind: 'rejected',
@@ -355,13 +363,15 @@ describe('reconnect reconciliation and duplicate protection', () => {
     const sent = connectFake();
     const commandId = assignTaskToSelection('Inspect gate').commandIds[0];
     const original = JSON.stringify(sentCommands(sent)[0]);
-    handleSocketClose();
+    handleSocketClose(sent.send);
 
     const reconnectMessages: unknown[] = [];
     const send = (message: unknown): void => {
       reconnectMessages.push(message);
     };
     handleSocketOpen(send);
+    handleSocketClose(sent.send);
+    expect(useCommand.getState().connected).toBe(true);
     expect(reconnectMessages[0]).toEqual({ type: 'command-subscribe', sinceRevision: 1, worldId: WORLD });
     // The resync response arrives before pending commands are resent.
     handleCommandSocketMessage({ type: 'command-event', event: snapshotEvent({ revision: 1, seq: 1 }, WORLD) });
@@ -377,7 +387,11 @@ describe('reconnect reconciliation and duplicate protection', () => {
     handleCommandSocketMessage({ type: 'command-event', event: taskEvent(queuedTask, 3, 3) });
     const views = buildTaskViews([SESSION], useCommand.getState());
     expect(views).toHaveLength(1);
-    expect(views[0].submission?.status.receipt?.duplicate).toBe(true);
+    expect(views[0].submission?.status).toMatchObject({
+      kind: 'acknowledged',
+      via: 'receipt',
+      receipt: { duplicate: true },
+    });
     expect(Object.keys(useCommand.getState().tasks)).toEqual([TASK]);
     expect(useCommand.getState().submissions[commandId].status).toMatchObject({
       kind: 'acknowledged',
@@ -388,7 +402,7 @@ describe('reconnect reconciliation and duplicate protection', () => {
   it('does not resend a command already present in a resync snapshot', () => {
     const sent = connectFake();
     const commandId = assignTaskToSelection('Inspect gate').commandIds[0];
-    handleSocketClose();
+    handleSocketClose(sent.send);
     const reconnectMessages: unknown[] = [];
     handleSocketOpen((message) => reconnectMessages.push(message));
     const task = makeTask('running', commandId, [
@@ -408,9 +422,9 @@ describe('reconnect reconciliation and duplicate protection', () => {
   });
 
   it('does not retry an unacknowledged command into a restarted server world', () => {
-    connectFake();
+    const sent = connectFake();
     const commandId = assignTaskToSelection('Inspect gate').commandIds[0];
-    handleSocketClose();
+    handleSocketClose(sent.send);
     const reconnectMessages: unknown[] = [];
     handleSocketOpen((message) => reconnectMessages.push(message));
     const otherWorld = asWorldId('world-restarted');

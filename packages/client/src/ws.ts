@@ -7,7 +7,12 @@ import {
 import { useWorld } from './store';
 import { getToken } from './api';
 import { noteSocketOpen, setResyncRequester } from './sim-metrics';
-import { handleCommandSocketMessage, handleSocketClose, handleSocketOpen } from './command/command-client';
+import {
+  handleCommandSocketMessage,
+  handleSocketClose,
+  handleSocketOpen,
+  type TransportSend,
+} from './command/command-client';
 
 let current: WebSocket | undefined;
 
@@ -26,14 +31,15 @@ export function connectWorld(): void {
     const token = await getToken();
     const url = `${protocol}://${location.host}${WS_PATH}?token=${encodeURIComponent(token)}`;
     const socket = new WebSocket(url);
+    const send: TransportSend = (message) => {
+      if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+    };
     current = socket;
     socket.onopen = () => {
       retryMs = 1000;
       useWorld.getState().setConnected(true);
       noteSocketOpen();
-      handleSocketOpen((message) => {
-        if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
-      });
+      handleSocketOpen(send);
     };
     socket.onmessage = (msg) => {
       const raw: unknown = JSON.parse(String(msg.data));
@@ -45,8 +51,9 @@ export function connectWorld(): void {
       useWorld.getState().apply(raw as GameEvent);
     };
     socket.onclose = () => {
-      if (current === socket) current = undefined;
-      handleSocketClose();
+      if (current !== socket) return;
+      current = undefined;
+      handleSocketClose(send);
       useWorld.getState().setConnected(false);
       setTimeout(open, retryMs);
       // Cap the backoff so a restored connection is used within the 5 s reconnect target.

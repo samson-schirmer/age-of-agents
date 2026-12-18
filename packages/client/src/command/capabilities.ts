@@ -132,6 +132,11 @@ export function describeAgentCapability(
   };
 }
 
+export interface SelectionSummary {
+  categories: CapabilityCategory[];
+  plan: AssignmentPlan;
+}
+
 export interface AssignmentSkip {
   sessionId: string;
   reason: 'observed' | 'unsupported';
@@ -158,4 +163,16 @@ export function planAssignment(capabilities: readonly AgentCapabilityView[]): As
     targets.push(capability);
   }
   return { targets, skipped };
+}
+
+/** Categories for the panel labels/badges and the assignment plan for enablement/dispatch. */
+export function summarizeSelection(capabilities: readonly AgentCapabilityView[]): SelectionSummary {
+  const categories: CapabilityCategory[] = [...new Set(capabilities.map((capability) => capability.category))];
+  if (
+    capabilities.some((capability) => Object.values(capability.actionState).includes('unsupported')) &&
+    !categories.includes('unsupported')
+  ) {
+    categories.push('unsupported');
+  }
+  return { categories, plan: planAssignment(capabilities) };
 }

@@ -12,15 +12,12 @@ import {
   type WorldId,
 } from '@agent-citadel/shared';
 
-interface SubmissionStatusBase {
-  /** Receipt when the server answered this command, for acknowledged or rejected outcomes. */
-  receipt?: CommandReceipt;
-}
-
 export type SubmissionStatus =
-  | (SubmissionStatusBase & { kind: 'pending' })
-  | (SubmissionStatusBase & { kind: 'acknowledged'; via: 'receipt' | 'resync' })
-  | (SubmissionStatusBase & { kind: 'rejected'; via: 'receipt' | 'world-reset' | 'wire-error'; reason?: string });
+  | { kind: 'pending' }
+  | { kind: 'acknowledged'; via: 'receipt'; receipt: CommandReceipt }
+  | { kind: 'acknowledged'; via: 'resync' }
+  | { kind: 'rejected'; via: 'receipt'; receipt: CommandReceipt; reason?: string }
+  | { kind: 'rejected'; via: 'world-reset' | 'wire-error'; reason: string };
 
 export interface SubmissionRecord {
   /** Exact envelope reused when reconnecting, so idempotency keeps one task/run. */
@@ -149,15 +146,13 @@ function reconcileSubmissionForTask(
 }
 
 function applyReceipt(data: CommandStateData, receipt: CommandReceipt): CommandStateData {
-  let submissions = data.submissions;
-  const existing = submissions[receipt.commandId];
-  if (existing) {
-    const status: SubmissionStatus = receipt.accepted
-      ? { kind: 'acknowledged', via: 'receipt', receipt }
-      : { kind: 'rejected', via: 'receipt', receipt };
-    submissions = withSubmission(submissions, receipt.commandId, { status });
-  }
-  return { ...data, submissions };
+  const status: SubmissionStatus = receipt.accepted
+    ? { kind: 'acknowledged', via: 'receipt', receipt }
+    : { kind: 'rejected', via: 'receipt', receipt };
+  return {
+    ...data,
+    submissions: withSubmission(data.submissions, receipt.commandId, { status }),
+  };
 }
 
 function applyDeltaEvent(data: CommandStateData, event: CommandEventV1): CommandStateData {

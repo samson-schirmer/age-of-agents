@@ -244,6 +244,8 @@ export class GameView {
       const label = buildingText(this.theme.id, def.id, this.lang).label;
       const node = buildBuilding(def, this.theme, projection, label);
       if (this.flipped) flipTextNodes(node);
+      // Static only shows the pointer cursor; SelectionController resolves
+      // buildings geometrically through buildingAt, not Pixi event propagation.
       node.eventMode = 'static';
       node.cursor = 'pointer';
       this.buildingNodes.set(node, def.id);
@@ -279,23 +281,7 @@ export class GameView {
       host,
       unitPoints: () => this.unitScreenPositions(),
       hitRadius: () => Math.max(14, Math.min(48, this.theme.tile * 0.5 * this.cameraZoom())),
-      buildingAt: (point) => {
-        // Resolve buildings from their own screen bounds so surrounding Pixi
-        // visuals (units, decorations, effects) need no eventMode opt-outs.
-        let found: { id: string; zIndex: number; order: number } | undefined;
-        let order = 0;
-        for (const [node, id] of this.buildingNodes) {
-          const bounds = node.getBounds();
-          if (
-            bounds.containsPoint(point.x, point.y) &&
-            (!found || node.zIndex > found.zIndex || (node.zIndex === found.zIndex && order > found.order))
-          ) {
-            found = { id, zIndex: node.zIndex, order };
-          }
-          order += 1;
-        }
-        return found?.id;
-      },
+      buildingAt: (point) => this.buildingAt(point),
     });
 
     this.app.ticker.add((ticker) => {
@@ -429,6 +415,23 @@ export class GameView {
     const { x, y } = this.theme.projection.toScreen(unit.gx, unit.gy);
     const p = this.worldToViewport(x, y);
     this.viewport.moveCenter(p.x, p.y);
+  }
+
+  /** Resolves the topmost building under a screen point from container bounds. */
+  private buildingAt(point: { x: number; y: number }): string | undefined {
+    let found: { id: string; zIndex: number; order: number } | undefined;
+    let order = 0;
+    for (const [node, id] of this.buildingNodes) {
+      const bounds = node.getBounds();
+      if (
+        bounds.containsPoint(point.x, point.y) &&
+        (!found || node.zIndex > found.zIndex || (node.zIndex === found.zIndex && order > found.order))
+      ) {
+        found = { id, zIndex: node.zIndex, order };
+      }
+      order += 1;
+    }
+    return found?.id;
   }
 
   private worldToViewport(sx: number, sy: number): { x: number; y: number } {

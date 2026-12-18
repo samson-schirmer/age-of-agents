@@ -151,7 +151,7 @@ export const useWorld = create<WorldStore>((set, get) => ({
   assignControlGroup: (group) => {
     if (!Number.isInteger(group) || group < 1 || group > 9) return false;
     const state = get();
-    const members = dedupeExisting(state.selectedSessionIds, state.heroes);
+    const members = state.selectedSessionIds;
     if (members.length === 0) return false;
     const key = String(group);
     const existing = state.controlGroups[key];

@@ -158,8 +158,10 @@ unsupported/observed units are skipped instead of sending copies. Reconnect resu
 `sinceRevision` + `worldId` only when the server world matches (a restart yields a full snapshot and
 drops stale tasks; unacknowledged submissions are not auto-retried into a new world). Capability labels
 are derived from provider descriptors (`real` managed, `simulated` demo-only, `observed`, otherwise
-unsupported) rather than hard-coded UI state, and one `planAssignment` decides panel enablement and
-dispatch. Selection writes go through one `setSelection(ids)` API. Demo-only CLI flags `--command-ms`
+unsupported) rather than hard-coded UI state; one `summarizeSelection` feeds the panel's single category list and
+`planAssignment` decides enablement and dispatch, and one capability display table holds labels, hints
+and header badges. Receipts live only on `via: 'receipt'` submission statuses, socket close carries
+sender identity, and selection writes go through one `setSelection(ids)` API. Demo-only CLI flags `--command-ms`
 and `--fail-first-task` require `--demo` and provide deterministic timing/failure for tests without adding
 a real provider. The `window.__aoaEval`
 diagnostics hook (including prompt-bearing submissions and forced reconnect) is installed only with the

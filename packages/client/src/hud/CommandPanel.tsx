@@ -1,13 +1,12 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { isSimulatedExecution } from '@agent-citadel/shared';
 import { useWorld } from '../store';
-import { useCommand, submissionAgentId, submissionPrompt } from '../command-store';
+import { useCommand } from '../command-store';
 import { assignTaskToSelection, taskCommand } from '../command/command-client';
 import { buildTaskViews, type TaskPhase, type TaskView } from '../command/task-view';
 import {
-  commandActionState,
   describeAgentCapability,
-  planAssignment,
+  summarizeSelection,
   type CapabilityCategory,
   type TaskCommandKind,
 } from '../command/capabilities';
@@ -15,40 +14,31 @@ import { useUi, type UiStrings } from '../i18n';
 import { clip } from '../util';
 import './CommandPanel.css';
 
-const CAPABILITY_LABEL: Record<CapabilityCategory, (t: UiStrings) => string> = {
-  managed: (t) => t.commandCapabilityManaged,
-  'demo-only': (t) => t.commandCapabilityDemo,
-  observed: (t) => t.commandCapabilityObserved,
-  unsupported: (t) => t.commandCapabilityUnsupported,
-};
+interface CapabilityDisplay {
+  label: (t: UiStrings) => string;
+  hint: (t: UiStrings) => string;
+  header?: { className: string; testId: string; icon: string; label: (t: UiStrings) => string };
+}
 
-const CAPABILITY_HINT: Record<CapabilityCategory, (t: UiStrings) => string> = {
-  managed: (t) => t.commandHintManaged,
-  'demo-only': (t) => t.commandHintDemo,
-  observed: (t) => t.commandHintObserved,
-  unsupported: (t) => t.commandHintUnsupported,
-};
-
-const LABEL_BADGE: Partial<
-  Record<CapabilityCategory, { className: string; testId: string; icon: string; text: (t: UiStrings) => string }>
-> = {
+const CAPABILITY: Record<CapabilityCategory, CapabilityDisplay> = {
+  managed: {
+    label: (t) => t.commandCapabilityManaged,
+    hint: (t) => t.commandHintManaged,
+    header: { className: 'managed', testId: 'managed-label', icon: '⚙', label: (t) => t.commandManaged },
+  },
   'demo-only': {
-    className: 'sim',
-    testId: 'simulated-label',
-    icon: '⚗',
-    text: (t) => t.commandSimulated,
+    label: (t) => t.commandCapabilityDemo,
+    hint: (t) => t.commandHintDemo,
+    header: { className: 'sim', testId: 'simulated-label', icon: '⚗', label: (t) => t.commandSimulated },
   },
   observed: {
-    className: 'observed',
-    testId: 'observed-label',
-    icon: '👁',
-    text: (t) => t.commandObserved,
+    label: (t) => t.commandCapabilityObserved,
+    hint: (t) => t.commandHintObserved,
+    header: { className: 'observed', testId: 'observed-label', icon: '👁', label: (t) => t.commandObserved },
   },
-  managed: {
-    className: 'managed',
-    testId: 'managed-label',
-    icon: '⚙',
-    text: (t) => t.commandManaged,
+  unsupported: {
+    label: (t) => t.commandCapabilityUnsupported,
+    hint: (t) => t.commandHintUnsupported,
   },
 };
 
@@ -100,14 +90,7 @@ export function CommandPanel() {
 
   if (selectedIds.length === 0 || selectedHeroes.length === 0) return null;
 
-  const plan = planAssignment(capabilities);
-  const categories: CapabilityCategory[] = [...new Set(capabilities.map((capability) => capability.category))];
-  if (
-    capabilities.some((capability) => Object.values(capability.actionState).includes('unsupported')) &&
-    !categories.includes('unsupported')
-  ) {
-    categories.push('unsupported');
-  }
+  const { categories, plan } = summarizeSelection(capabilities);
 
   const onAssign = (event: FormEvent): void => {
     event.preventDefault();
@@ -127,15 +110,15 @@ export function CommandPanel() {
         <span className="command-title px">{t.commandPanel}</span>
         <div className="command-labels">
           {categories.map((category) => {
-            const badge = LABEL_BADGE[category];
-            if (!badge) return null;
+            const header = CAPABILITY[category].header;
+            if (!header) return null;
             return (
               <span
                 key={category}
-                className={`command-label command-label--${badge.className}`}
-                data-testid={badge.testId}
+                className={`command-label command-label--${header.className}`}
+                data-testid={header.testId}
               >
-                {badge.icon} {badge.text(t)}
+                {header.icon} {header.label(t)}
               </span>
             );
           })}
@@ -173,9 +156,9 @@ export function CommandPanel() {
             className={`command-cap command-cap--${category}`}
             data-testid={category === 'unsupported' ? 'unsupported-capability' : 'capability-badge'}
             data-capability={category}
-            title={CAPABILITY_HINT[category](t)}
+            title={CAPABILITY[category].hint(t)}
           >
-            {CAPABILITY_LABEL[category](t)}
+            {CAPABILITY[category].label(t)}
           </span>
         ))}
       </div>
@@ -235,18 +218,14 @@ export function CommandPanel() {
 }
 
 function TaskRow({ view, t, connected }: { view: TaskView; t: UiStrings; connected: boolean }) {
-  const agents = useCommand((s) => s.agents);
-  const providers = useCommand((s) => s.providers);
   const task = view.task;
   const submission = view.submission;
-  const submissionAgent = submission ? submissionAgentId(submission) : undefined;
-  const agentTitle = useWorld((s) => (view.sessionId ? s.heroes[view.sessionId]?.title : undefined)) ?? task?.agentId ?? submissionAgent ?? '';
-  const providerId = task?.providerId ?? (submissionAgent ? agents[submissionAgent]?.providerId : undefined);
-  const execution = task?.execution ?? (providerId ? providers[providerId]?.execution : undefined);
-  const prompt = (submission ? submissionPrompt(submission) : undefined) ?? task?.prompt ?? '';
-  const receipt = submission?.status.receipt;
+  const agentTitle = useWorld((s) => (view.sessionId ? s.heroes[view.sessionId]?.title : undefined)) ?? view.agentId ?? '';
+  const execution = view.execution;
+  const prompt = view.prompt;
+  const receipt = submission && 'receipt' in submission.status ? submission.status.receipt : undefined;
   const duplicate = receipt?.duplicate === true;
-  const actionCapability = view.action ? commandActionState(providerId, providers, view.action) : 'unsupported';
+  const actionCapability = view.actionCapability;
   const actionLabel = view.action ? TASK_ACTION_LABEL[view.action](t) : '';
   const actionTestId = view.action ? TASK_ACTION_TEST_ID[view.action] : undefined;
   const runAction = () => {
@@ -259,6 +238,7 @@ function TaskRow({ view, t, connected }: { view: TaskView; t: UiStrings; connect
       data-task-id={task?.taskId ?? ''}
       data-command-id={submission?.envelope.commandId ?? task?.createdByCommandId ?? ''}
       data-state={view.phase}
+      data-provider-id={view.providerId ?? ''}
       data-execution={execution ?? 'unknown'}
       data-attempt={task?.attempt ?? 1}
       data-run-id={task?.runId ?? ''}

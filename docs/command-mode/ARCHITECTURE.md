@@ -146,17 +146,19 @@ server orchestration; client depends on shared contracts and a renderer-independ
   (observation-only) and `unsupported` (unknown provider or missing action). It also owns the pure
   cancel/retry task-command policy (`TASK_COMMAND_SPECS`, `taskActionFor`) shared by task views and the
   command client, plus one pure `planAssignment(capabilities)` decision used by both panel enablement
-  and the dispatcher. `CommandPanel.tsx` derives its labels and capability badges (including the
-  unsupported badge without duplication) from one category list, shows selected chips, disabled
-  controls with reasons for unsupported/observed units, and visible simulated-execution labels.
+  and the dispatcher. `summarizeSelection(capabilities)` returns the panel's category list (including
+  `unsupported` when any action is unsupported) and that plan. `CommandPanel.tsx` uses one category
+  list and one capability display table (`label`, `hint`, optional header badge), shows selected chips,
+  disabled controls with reasons for unsupported/observed units, and visible simulated-execution labels.
   Observation mode remains monitoring-only and has no simulation banner.
 - **Command ledger and transport**: `@agent-citadel/shared` owns `parseCommandSocketMessage` next to
   `validateCommandEvent` and `commandIdOf`; `ws.ts` forwards validated messages, so command events are
   validated once at the wire. `command-store.ts` keeps a bounded client-side ledger keyed by `commandId`
   (receipts, task states, agent registrations, resync snapshots/deltas) with errors bounded separately,
   applying typed events through a plain reducer. Each `SubmissionRecord` stores one required envelope and
-  a discriminated `status` with an optional `receipt`: `pending`, `acknowledged` (`via: 'receipt' | 'resync'`),
-  or `rejected` (`via: 'receipt' | 'world-reset' | 'wire-error'`). Reconcile moves pending to resync acknowledgment;
+  a discriminated `status` whose receipt exists only on `via: 'receipt'` variants: `pending`,
+  `acknowledged` (`via: 'receipt' | 'resync'`), or `rejected` (`via: 'receipt' | 'world-reset' | 'wire-error'`);
+  readers narrow with `'receipt' in status`. Reconcile moves pending to resync acknowledgment;
   pending outbox and trimming filter `status.kind === 'pending'`; a `command-error` carrying a
   `commandId` records a wire-error rejection and drops that submission from the pending outbox. No
   terminal state or provider receipt is invented.
@@ -168,8 +170,10 @@ server orchestration; client depends on shared contracts and a renderer-independ
   not carry over). Still-pending submissions are resent with the identical envelope/`commandId` after
   resync so server idempotency keeps one task/run. `task-view.ts` builds ordered pending → acknowledged →
   queued → running → terminal steps from the status union and attaches cancel/retry actions only when
-  capability and task state allow. `TaskView` carries only key, task, submission, sessionId, phase, steps,
-  action and actionable; `TaskRow` reads task, submission and provider fields directly.
+  capability and task state allow. `TaskView` carries key, task, submission, sessionId, phase, steps,
+  action, actionable, providerId, execution, prompt, agentId and actionCapability; `TaskRow` is a pure
+  renderer whose only subscription is the hero title. `handleSocketClose` takes the sender identity and
+  clears only that transport, so a stale socket close cannot detach a newer connection.
 - **Demo CLI hooks**: `packages/server/src/cli-args.ts` adds `--command-ms <ms>` (simulated run duration)
   and `--fail-first-task` (demo-only fault: attempt 1 fails, retry succeeds), threaded into `startServer`'s
   `DemoProviderAdapter`. Both flags require `--demo`, rejected by CLI config assembly and `startServer`

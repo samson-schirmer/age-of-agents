@@ -1,6 +1,7 @@
-import type { TaskSnapshot } from '@agent-citadel/shared';
+import type { ExecutionMode, TaskSnapshot } from '@agent-citadel/shared';
 import {
   submissionAgentId,
+  submissionPrompt,
   submissionTaskId,
   taskReferencesCommand,
   type CommandStateData,
@@ -10,6 +11,7 @@ import {
   commandActionState,
   isActionable,
   taskActionFor,
+  type CapabilityCategory,
   type TaskCommandKind,
 } from './capabilities';
 
@@ -40,6 +42,11 @@ export interface TaskView {
   steps: PhaseStep[];
   action?: TaskCommandKind;
   actionable: boolean;
+  providerId?: string;
+  execution?: ExecutionMode;
+  prompt: string;
+  agentId?: string;
+  actionCapability: CapabilityCategory;
 }
 
 function taskForSubmission(submission: SubmissionRecord, data: TaskViewData): TaskSnapshot | undefined {
@@ -67,7 +74,7 @@ function buildSteps(
   task: TaskSnapshot | undefined,
   phase: TaskPhase,
 ): PhaseStep[] {
-  const receipt = submission?.status.receipt;
+  const receipt = submission && 'receipt' in submission.status ? submission.status.receipt : undefined;
   const receiverAt = receipt?.at ?? task?.createdAt;
   const acknowledged = submission?.status.kind === 'acknowledged' || Boolean(task);
   const queuedAt = task ? phaseTime(task, 'queued') ?? (task.state === 'queued' ? task.createdAt : undefined) : undefined;
@@ -115,10 +122,13 @@ function toView(
   if (!sessionId) return undefined;
   const submissionAgent = submission ? submissionAgentId(submission) : undefined;
   const providerId = task?.providerId ?? (submissionAgent ? data.agents[submissionAgent]?.providerId : undefined);
+  const execution = task?.execution ?? (providerId ? data.providers[providerId]?.execution : undefined);
+  const prompt = (submission ? submissionPrompt(submission) : undefined) ?? task?.prompt ?? '';
+  const agentId = task?.agentId ?? submissionAgent;
   const phase = phaseFor(submission, task);
   const action = task ? taskActionFor(task) : undefined;
-  const actionable =
-    action !== undefined && isActionable(commandActionState(providerId, data.providers, action));
+  const actionCapability = action ? commandActionState(providerId, data.providers, action) : 'unsupported';
+  const actionable = isActionable(actionCapability);
   return {
     key,
     task,
@@ -128,6 +138,11 @@ function toView(
     steps: buildSteps(submission, task, phase),
     action,
     actionable,
+    providerId,
+    execution,
+    prompt,
+    agentId,
+    actionCapability,
   };
 }
 

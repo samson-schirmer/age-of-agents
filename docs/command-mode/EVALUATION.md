@@ -288,9 +288,9 @@ watchers, pending-question/permission flows, loopback-only binding and session-t
   rejected rows via the provider descriptor before a task exists), cancels queued/running
   runs, retries failed/cancelled tasks as a new run on the same task with a new run id, deduplicates fast
   duplicate clicks/pending identical assigns, and keeps one task/run across offline pending resend and
-  reconnect resync. Client submissions carry a three-kind discriminated status with an optional receipt
-  (`pending`, `acknowledged` via receipt/resync, or `rejected` via receipt/world-reset/wire-error), and the
-  shared wire parser validates command events once. A restarted server is a new world: its snapshot drops stale tasks/history and an
+  reconnect resync. Client submissions carry a three-kind discriminated status with a receipt only on
+  `via: 'receipt'` variants (`pending`, `acknowledged` via receipt/resync, or `rejected` via
+  receipt/world-reset/wire-error), and the shared wire parser validates command events once. A restarted server is a new world: its snapshot drops stale tasks/history and an
   old-world `worldId` cannot resume a delta.
 - Demo-only server CLI flags `--command-ms <ms>` and `--fail-first-task` configure simulated duration and
   deterministic attempt-1 failure and are rejected without `--demo`; no real provider adapter is registered.

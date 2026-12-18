@@ -11,6 +11,7 @@ import {
   describeAgentCapability,
   findAgentForSession,
   planAssignment,
+  summarizeSelection,
 } from '../src/command/capabilities';
 
 const AGENT: AgentIdentity = {
@@ -141,6 +142,17 @@ describe('contextual capability model', () => {
         { sessionId: 'sess-1', reason: 'observed' },
         { sessionId: 'missing', reason: 'unsupported' },
       ],
+    });
+
+    expect(summarizeSelection([managed])).toEqual({
+      categories: ['managed', 'unsupported'],
+      plan: { targets: [managed], skipped: [] },
+    });
+    expect(summarizeSelection([observedView]).categories).toEqual(['observed', 'unsupported']);
+    expect(summarizeSelection([demo]).categories).toEqual(['demo-only']);
+    expect(summarizeSelection([unsupported])).toEqual({
+      categories: ['unsupported'],
+      plan: { targets: [], skipped: [{ sessionId: 'missing', reason: 'unsupported' }] },
     });
   });
 });

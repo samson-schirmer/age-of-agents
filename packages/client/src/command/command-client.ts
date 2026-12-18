@@ -25,7 +25,7 @@ import {
   type TaskCommandKind,
 } from './capabilities';
 
-type TransportSend = (message: ClientCommandMessage | ClientCommandSubscribeMessage) => void;
+export type TransportSend = (message: ClientCommandMessage | ClientCommandSubscribeMessage) => void;
 
 let transport: TransportSend | undefined;
 function fallbackCommandUuid(): string {
@@ -82,7 +82,8 @@ export function handleSocketOpen(send: TransportSend): void {
   });
 }
 
-export function handleSocketClose(): void {
+export function handleSocketClose(send: TransportSend): void {
+  if (transport !== send) return;
   transport = undefined;
   useCommand.getState().setConnected(false);
 }
