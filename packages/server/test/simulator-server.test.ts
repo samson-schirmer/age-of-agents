@@ -45,18 +45,25 @@ describe('demo simulator server integration', () => {
     collect(ws, events);
     try {
       await new Promise((resolve) => ws.on('open', resolve));
+      const knownHeroes = () => {
+        const sessions = new Set<string>();
+        for (const event of events) {
+          if (event.type === 'snapshot') for (const hero of event.heroes) sessions.add(hero.sessionId);
+          else if (event.type === 'hero-spawned' || event.type === 'hero-updated') sessions.add(event.hero.sessionId);
+          else if (event.type === 'hero-removed') sessions.delete(event.sessionId);
+        }
+        return sessions.size;
+      };
       const deadline = Date.now() + 4000;
       while (Date.now() < deadline) {
         const hasTask = events.some((event) => event.type === 'mission-started');
         const uniqueSeqs = new Set(events.filter((e) => e.sim).map((e) => e.sim!.seq));
-        if (hasTask && uniqueSeqs.size > 12 && events.some((e) => e.type === 'snapshot')) break;
+        if (hasTask && uniqueSeqs.size > 12 && knownHeroes() >= 5) break;
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
       expect(events[0]?.type).toBe('snapshot');
       expect(events[0]?.sim).toBeDefined();
-      if (events[0]?.type === 'snapshot') {
-        expect(events[0].heroes.length).toBe(5);
-      }
+      expect(knownHeroes()).toBe(5);
       const gameSeqs = events.filter((event) => event.type !== 'pending-question').map((event) => event.sim?.seq);
       for (const seq of gameSeqs) expect(typeof seq).toBe('number');
       expect(gameSeqs.every((seq, index) => index === 0 || (seq ?? 0) > (gameSeqs[index - 1] ?? 0))).toBe(true);
