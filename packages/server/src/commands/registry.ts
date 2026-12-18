@@ -108,11 +108,22 @@ export class AgentRegistry {
   private readonly byObserved = new Map<string, AgentId>();
   private managedCounter = 0;
 
+  private observedKey(providerId: string, observedSessionId: string): string {
+    return `${providerId}\u0000${observedSessionId}`;
+  }
+
+  /** O(1) lookup used to detect whether re-registering a session changed its display name. */
+  find(providerId: string, observedSessionId?: string): AgentIdentity | undefined {
+    if (observedSessionId === undefined) return undefined;
+    const id = this.byObserved.get(this.observedKey(providerId, observedSessionId));
+    return id === undefined ? undefined : this.byId.get(id);
+  }
+
   register(input: RegisterAgentInput): AgentIdentity {
     if (!/^[a-z0-9][a-z0-9/-]{0,63}$/.test(input.providerId)) {
       throw new Error(`Invalid provider id: ${input.providerId}`);
     }
-    const observedKey = input.observedSessionId ? `${input.providerId}\u0000${input.observedSessionId}` : undefined;
+    const observedKey = input.observedSessionId ? this.observedKey(input.providerId, input.observedSessionId) : undefined;
     const existingId = observedKey ? this.byObserved.get(observedKey) : undefined;
     if (existingId) {
       const existing = this.byId.get(existingId)!;

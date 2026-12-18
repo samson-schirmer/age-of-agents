@@ -1,15 +1,24 @@
 import {
+  COMMAND_SCHEMA_VERSION,
+  MAX_SUMMARY_LENGTH,
   asRunId,
   asTaskId,
+  canRetryTask,
+  canTransitionTask,
+  isSimulatedExecution,
   type CommandBodyV1,
+  type CommandId,
   type CommandDeltaEvent,
   type CommandEventV1,
   type CommandKind,
   type CommandReceipt,
+  type ExecutionMode,
   type ProviderDescriptor,
   type RunId,
   type TaskId,
   type TaskSnapshot,
+  type TaskState,
+  type TaskStateEvent,
   type TaskTransitionRecord,
   type WorldId,
 } from '@agent-citadel/shared';
@@ -134,4 +143,132 @@ export class TaskRunIdAllocator {
     used.add(candidate);
     return candidate;
   }
+}
+
+export interface EventBase {
+  seq: number;
+  revision: number;
+  at: number;
+}
+
+export interface TaskTransitionOptions {
+  reason?: string;
+  commandId?: CommandId;
+  nextRunId?: RunId;
+  attempt?: number;
+  retry?: boolean;
+  failure?: string;
+  cancelReason?: string;
+  summary?: string;
+  clearFailure?: boolean;
+  clearCancelReason?: boolean;
+  clearSummary?: boolean;
+}
+
+export function buildTaskTransition(input: {
+  worldId: WorldId;
+  task: TaskSnapshot;
+  to: TaskState;
+  options: TaskTransitionOptions;
+  base: EventBase;
+}): { updated: TaskSnapshot; event: TaskStateEvent } {
+  const { worldId, task, to, options, base } = input;
+  const from = task.state;
+  if (options.retry) {
+    if (!canRetryTask(from) || to !== 'queued') {
+      throw new Error(`Illegal retry transition ${from} -> ${to} for ${task.taskId}`);
+    }
+  } else if (!canTransitionTask(from, to)) {
+    throw new Error(`Illegal task transition ${from} -> ${to} for ${task.taskId}`);
+  }
+  const runId = options.nextRunId ?? task.runId;
+  const transition: TaskTransitionRecord = {
+    from,
+    to,
+    at: base.at,
+    ...(options.reason !== undefined ? { reason: options.reason } : {}),
+    ...(options.commandId !== undefined ? { commandId: options.commandId } : {}),
+    runId,
+  };
+  const updated: TaskSnapshot = {
+    ...task,
+    state: to,
+    runId,
+    attempt: options.attempt ?? task.attempt,
+    lastCommandId: options.commandId ?? task.lastCommandId,
+    updatedAt: base.at,
+    transitions: [...task.transitions, transition],
+  };
+  if (options.clearFailure) delete updated.failure;
+  if (options.clearCancelReason) delete updated.cancelReason;
+  if (options.clearSummary) delete updated.summary;
+  if (options.failure !== undefined) updated.failure = options.failure.slice(0, MAX_SUMMARY_LENGTH);
+  if (options.cancelReason !== undefined) updated.cancelReason = options.cancelReason.slice(0, MAX_SUMMARY_LENGTH);
+  if (options.summary !== undefined) updated.summary = options.summary.slice(0, MAX_SUMMARY_LENGTH);
+  const event: TaskStateEvent = {
+    v: COMMAND_SCHEMA_VERSION,
+    kind: 'task-state',
+    seq: base.seq,
+    revision: base.revision,
+    at: base.at,
+    worldId,
+    task: cloneTask(updated),
+    transition: cloneTransition(transition),
+    providerId: updated.providerId,
+    execution: updated.execution,
+    simulated: isSimulatedExecution(updated.execution),
+  };
+  return { updated, event };
+}
+
+export function buildQueuedTask(input: {
+  worldId: WorldId;
+  taskId: TaskId;
+  runId: RunId;
+  agentId: TaskSnapshot['agentId'];
+  providerId: string;
+  execution: ExecutionMode;
+  prompt: string;
+  commandId: CommandId;
+  base: EventBase;
+}): { task: TaskSnapshot; event: TaskStateEvent } {
+  const { worldId, taskId, runId, agentId, providerId, execution, prompt, commandId, base } = input;
+  const transition: TaskTransitionRecord = {
+    from: null,
+    to: 'queued',
+    at: base.at,
+    reason: 'assigned',
+    commandId,
+    runId,
+  };
+  const task: TaskSnapshot = {
+    taskId,
+    worldId,
+    agentId,
+    providerId,
+    execution,
+    prompt,
+    state: 'queued',
+    runId,
+    attempt: 1,
+    createdByCommandId: commandId,
+    lastCommandId: commandId,
+    createdAt: base.at,
+    updatedAt: base.at,
+    transitions: [transition],
+  };
+  const event: TaskStateEvent = {
+    v: COMMAND_SCHEMA_VERSION,
+    kind: 'task-state',
+    seq: base.seq,
+    revision: base.revision,
+    at: base.at,
+    worldId,
+    task: cloneTask(task),
+    transition: cloneTransition(transition),
+    providerId,
+    execution,
+    simulated: isSimulatedExecution(execution),
+  };
+  return { task, event };
 }

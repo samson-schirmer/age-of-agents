@@ -1,8 +1,6 @@
 import {
   COMMAND_SCHEMA_VERSION,
-  MAX_SUMMARY_LENGTH,
   canRetryTask,
-  canTransitionTask,
   createObservationProviderDescriptors,
   isCommandId,
   isCommandSupported,
@@ -22,14 +20,12 @@ import {
   type CommandReceiptEvent,
   type CommandStateSnapshot,
   type CommandRejectionCode,
-  type ExecutionMode,
   type ProviderDescriptor,
   type RunId,
   type TaskId,
   type TaskSnapshot,
   type TaskState,
   type TaskStateEvent,
-  type TaskTransitionRecord,
   type WorldId,
 } from '@agent-citadel/shared';
 import { AgentRegistry, ProviderRegistry, type RegisterAgentInput, type RunCallbacks } from './registry.js';
@@ -41,16 +37,19 @@ import {
 } from './persistence.js';
 import {
   TaskRunIdAllocator,
+  buildQueuedTask,
+  buildTaskTransition,
   cloneReceipt,
   cloneTask,
-  cloneTransition,
   commandFingerprint,
   positiveInt,
   type ActiveRun,
   type CommandAuthorization,
   type CommandGatewayOptions,
   type CommandHandleResult,
+  type EventBase,
   type StoredCommand,
+  type TaskTransitionOptions,
 } from './gateway-helpers.js';
 import { buildResyncResponse, createCommandState } from './gateway-view.js';
 
@@ -113,12 +112,14 @@ export class CommandGateway {
   /* ---------------------------------------------------------------- */
 
   registerAgent(input: RegisterAgentInput) {
-    const before = this.agents.list();
-    const identity = this.agents.register(input);
-    const previous = before.find((agent) => agent.agentId === identity.agentId);
-    if (!previous || previous.displayName !== identity.displayName || previous.providerId !== identity.providerId) {
-      this.emitAgentRegistered(identity);
+    const descriptor = this.providers.descriptor(input.providerId);
+    if (!descriptor) throw new Error(`Unknown provider: ${input.providerId}`);
+    if (input.execution !== descriptor.execution) {
+      throw new Error(`Execution ${input.execution} does not match provider ${input.providerId} (${descriptor.execution})`);
     }
+    const previous = this.agents.find(input.providerId, input.observedSessionId);
+    const identity = this.agents.register(input);
+    if (!previous || previous.displayName !== identity.displayName) this.emitAgentRegistered(identity);
     return identity;
   }
 
@@ -231,18 +232,7 @@ export class CommandGateway {
   private commitDelta(event: CommandDeltaEvent): void {
     if (event.kind === 'task-state') this.persistence.append(this.worldId, { kind: 'task', task: cloneTask(event.task) });
     this.persistence.append(this.worldId, { kind: 'state', revision: this.revision, seq: this.seq });
-    this.deltaHistory.push(event);
-    if (this.deltaHistory.length > this.deltaHistoryLimit) {
-      this.deltaHistory.splice(0, this.deltaHistory.length - this.deltaHistoryLimit);
-    }
-    if (this.capture) this.capture.push(event);
-    for (const listener of this.listeners) {
-      try {
-        listener(event);
-      } catch (err) {
-        console.error('[commands] listener error for event', event.kind, err);
-      }
-    }
+    this.dispatchDelta(event);
   }
 
   private transientReceipt(receipt: CommandReceipt): CommandReceiptEvent {
@@ -259,31 +249,71 @@ export class CommandGateway {
     return event;
   }
 
-  private commitReceipt(
+  private dispatchDelta(event: CommandDeltaEvent): void {
+    this.deltaHistory.push(event);
+    if (this.deltaHistory.length > this.deltaHistoryLimit) {
+      this.deltaHistory.splice(0, this.deltaHistory.length - this.deltaHistoryLimit);
+    }
+    if (this.capture) this.capture.push(event);
+    for (const listener of this.listeners) {
+      try {
+        listener(event);
+      } catch (err) {
+        console.error('[commands] listener error for event', event.kind, err);
+      }
+    }
+  }
+
+  private commitAcceptedCommand(
     receipt: CommandReceipt,
     fingerprint: string,
     commandKind: CommandKind,
-  ): CommandReceiptEvent {
-    const base = this.advance();
-    const event: CommandReceiptEvent = {
+    receiptBase: EventBase,
+    task: TaskSnapshot,
+    taskEvent: TaskStateEvent,
+  ): void {
+    receipt.at = receiptBase.at;
+    const receiptEvent: CommandReceiptEvent = {
       v: COMMAND_SCHEMA_VERSION,
       kind: 'command-receipt',
-      seq: base.seq,
-      revision: base.revision,
-      at: base.at,
+      seq: receiptBase.seq,
+      revision: receiptBase.revision,
+      at: receiptBase.at,
       worldId: this.worldId,
-      receipt: { ...cloneReceipt(receipt), at: base.at },
+      receipt: cloneReceipt(receipt),
     };
-    // Keep the stored receipt timestamp aligned with the emitted event.
-    receipt.at = base.at;
-    this.storeCommandRecord(receipt, fingerprint, commandKind);
-    this.commitDelta(event);
-    return event;
+    const stored: StoredCommand = { commandKind, fingerprint, receipt: cloneReceipt(receipt) };
+    const persisted: PersistedCommand = {
+      commandId: receipt.commandId,
+      commandKind,
+      fingerprint,
+      receipt: cloneReceipt(receipt),
+      storedAt: this.now(),
+    };
+    try {
+      // One journal record keeps the accepted command and its resulting task
+      // atomic, so a crash or append failure cannot leave an orphan ledger entry.
+      this.persistence.append(this.worldId, {
+        kind: 'command',
+        command: persisted,
+        task: cloneTask(task),
+        revision: taskEvent.revision,
+        seq: taskEvent.seq,
+      });
+    } catch (err) {
+      this.seq = receiptBase.seq - 1;
+      this.revision = receiptBase.revision - 1;
+      throw err;
+    }
+    this.commands.set(receipt.commandId, stored);
+    this.tasks.set(task.taskId, task);
+    this.dispatchDelta(receiptEvent);
+    this.dispatchDelta(taskEvent);
+    this.emitTaskTransitionTelemetry(taskEvent);
   }
 
   private storeCommandRecord(receipt: CommandReceipt, fingerprint: string, commandKind: CommandKind): void {
     const stored: StoredCommand = { commandKind, fingerprint, receipt: cloneReceipt(receipt) };
-    this.commands.set(receipt.commandId, stored);
     const persisted: PersistedCommand = {
       commandId: receipt.commandId,
       commandKind,
@@ -292,152 +322,41 @@ export class CommandGateway {
       storedAt: this.now(),
     };
     this.persistence.append(this.worldId, { kind: 'command', command: persisted });
+    this.commands.set(receipt.commandId, stored);
   }
 
   private transitionTask(
     task: TaskSnapshot,
     to: TaskState,
-    options: {
-      reason?: string;
-      commandId?: CommandId;
-      nextRunId?: RunId;
-      attempt?: number;
-      retry?: boolean;
-      failure?: string;
-      cancelReason?: string;
-      summary?: string;
-      clearFailure?: boolean;
-      clearCancelReason?: boolean;
-      clearSummary?: boolean;
-    } = {},
+    options: TaskTransitionOptions = {},
   ): TaskStateEvent {
-    const from = task.state;
-    if (options.retry) {
-      if (!canRetryTask(from) || to !== 'queued') {
-        throw new Error(`Illegal retry transition ${from} -> ${to} for ${task.taskId}`);
-      }
-    } else if (!canTransitionTask(from, to)) {
-      throw new Error(`Illegal task transition ${from} -> ${to} for ${task.taskId}`);
-    }
-    const base = this.advance();
-    const runId = options.nextRunId ?? task.runId;
-    const transition: TaskTransitionRecord = {
-      from,
-      to,
-      at: base.at,
-      ...(options.reason !== undefined ? { reason: options.reason } : {}),
-      ...(options.commandId !== undefined ? { commandId: options.commandId } : {}),
-      runId,
-    };
-    const updated: TaskSnapshot = {
-      ...task,
-      state: to,
-      runId,
-      attempt: options.attempt ?? task.attempt,
-      lastCommandId: options.commandId ?? task.lastCommandId,
-      updatedAt: base.at,
-      transitions: [...task.transitions, transition],
-    };
-    if (options.clearFailure) delete updated.failure;
-    if (options.clearCancelReason) delete updated.cancelReason;
-    if (options.clearSummary) delete updated.summary;
-    if (options.failure !== undefined) updated.failure = options.failure.slice(0, MAX_SUMMARY_LENGTH);
-    if (options.cancelReason !== undefined) updated.cancelReason = options.cancelReason.slice(0, MAX_SUMMARY_LENGTH);
-    if (options.summary !== undefined) updated.summary = options.summary.slice(0, MAX_SUMMARY_LENGTH);
-    this.tasks.set(updated.taskId, updated);
-    const event: TaskStateEvent = {
-      v: COMMAND_SCHEMA_VERSION,
-      kind: 'task-state',
-      seq: base.seq,
-      revision: base.revision,
-      at: base.at,
+    const { updated, event } = buildTaskTransition({
       worldId: this.worldId,
-      task: cloneTask(updated),
-      transition: cloneTransition(transition),
-      providerId: updated.providerId,
-      execution: updated.execution,
-      simulated: isSimulatedExecution(updated.execution),
-    };
-    this.commitDelta(event);
-    this.emitTelemetry({
-      name: 'task.transition',
-      at: base.at,
-      taskId: updated.taskId,
-      runId: updated.runId,
-      agentId: updated.agentId,
-      providerId: updated.providerId,
-      execution: updated.execution,
-      from,
+      task,
       to,
-      queueDepth: this.queue.length,
-      running: this.active.size,
+      options,
+      base: this.advance(),
     });
+    this.tasks.set(updated.taskId, updated);
+    this.commitDelta(event);
+    this.emitTaskTransitionTelemetry(event);
     return event;
   }
 
-  private createTask(
-    taskId: TaskId,
-    runId: RunId,
-    agentId: TaskSnapshot['agentId'],
-    providerId: string,
-    execution: ExecutionMode,
-    prompt: string,
-    commandId: CommandId,
-  ): TaskStateEvent {
-    const base = this.advance();
-    const transition: TaskTransitionRecord = {
-      from: null,
-      to: 'queued',
-      at: base.at,
-      reason: 'assigned',
-      commandId,
-      runId,
-    };
-    const task: TaskSnapshot = {
-      taskId,
-      worldId: this.worldId,
-      agentId,
-      providerId,
-      execution,
-      prompt,
-      state: 'queued',
-      runId,
-      attempt: 1,
-      createdByCommandId: commandId,
-      lastCommandId: commandId,
-      createdAt: base.at,
-      updatedAt: base.at,
-      transitions: [transition],
-    };
-    this.tasks.set(taskId, task);
-    const event: TaskStateEvent = {
-      v: COMMAND_SCHEMA_VERSION,
-      kind: 'task-state',
-      seq: base.seq,
-      revision: base.revision,
-      at: base.at,
-      worldId: this.worldId,
-      task: cloneTask(task),
-      transition: cloneTransition(transition),
-      providerId,
-      execution,
-      simulated: isSimulatedExecution(execution),
-    };
-    this.commitDelta(event);
+  private emitTaskTransitionTelemetry(event: TaskStateEvent): void {
     this.emitTelemetry({
       name: 'task.transition',
-      at: base.at,
-      taskId,
-      runId,
-      agentId,
-      providerId,
-      execution,
-      from: null,
-      to: 'queued',
+      at: event.at,
+      taskId: event.task.taskId,
+      runId: event.task.runId,
+      agentId: event.task.agentId,
+      providerId: event.providerId,
+      execution: event.execution,
+      from: event.transition.from,
+      to: event.transition.to,
       queueDepth: this.queue.length,
       running: this.active.size,
     });
-    return event;
   }
 
   /* ---------------------------------------------------------------- */
@@ -627,6 +546,8 @@ export class CommandGateway {
     }
     const taskId = this.ids.nextTaskId((id) => this.tasks.has(id));
     const runId = this.ids.nextRunId(this.usedRunIds);
+    const receiptBase = this.advance();
+    const taskBase = this.advance();
     const accepted = this.receipt(env, true, false, 'accepted', {
       taskId,
       runId,
@@ -634,16 +555,18 @@ export class CommandGateway {
       providerId: descriptor.providerId,
       execution: descriptor.execution,
     });
-    this.commitReceipt(accepted, fingerprint, env.command.kind);
-    this.createTask(
+    const queued = buildQueuedTask({
+      worldId: this.worldId,
       taskId,
       runId,
-      agent.agentId,
-      descriptor.providerId,
-      descriptor.execution,
-      command.instruction.prompt,
-      env.commandId,
-    );
+      agentId: agent.agentId,
+      providerId: descriptor.providerId,
+      execution: descriptor.execution,
+      prompt: command.instruction.prompt,
+      commandId: env.commandId,
+      base: taskBase,
+    });
+    this.commitAcceptedCommand(accepted, fingerprint, env.command.kind, receiptBase, queued.task, queued.event);
     this.queue.push(taskId);
     this.emitTelemetry({
       name: 'command.accepted',
@@ -707,13 +630,28 @@ export class CommandGateway {
     if (task.state === 'queued') {
       const index = this.queue.indexOf(task.taskId);
       if (index >= 0) this.queue.splice(index, 1);
+      const receiptBase = this.advance();
+      const taskBase = this.advance();
       const accepted = this.receipt(env, true, false, 'accepted', { ...common, runId: task.runId });
-      this.commitReceipt(accepted, fingerprint, env.command.kind);
-      this.transitionTask(task, 'cancelled', {
-        reason: command.reason ?? 'cancelled by user',
-        commandId: env.commandId,
-        cancelReason: command.reason ?? 'Cancelled by user',
+      const cancelled = buildTaskTransition({
+        worldId: this.worldId,
+        task,
+        to: 'cancelled',
+        options: {
+          reason: command.reason ?? 'cancelled by user',
+          commandId: env.commandId,
+          cancelReason: command.reason ?? 'Cancelled by user',
+        },
+        base: taskBase,
       });
+      this.commitAcceptedCommand(
+        accepted,
+        fingerprint,
+        env.command.kind,
+        receiptBase,
+        cancelled.updated,
+        cancelled.event,
+      );
       this.emitTelemetry({
         name: 'command.accepted',
         at: accepted.at,
@@ -734,17 +672,38 @@ export class CommandGateway {
       // Remove the run before asking the adapter to cancel, so a cancellation
       // callback fired by the provider cannot race the authoritative transition.
       this.active.delete(task.runId);
-      if (!adapter.cancelRun(task.runId)) {
+      let adapterAccepted = false;
+      try {
+        adapterAccepted = adapter.cancelRun(task.runId);
+      } catch {
+        adapterAccepted = false;
+      }
+      if (!adapterAccepted) {
         this.active.set(task.runId, activeRun);
         return this.reject(env, fingerprint, 'provider-error', 'Provider did not accept cancellation', common);
       }
+      const receiptBase = this.advance();
+      const taskBase = this.advance();
       const accepted = this.receipt(env, true, false, 'accepted', { ...common, runId: task.runId });
-      this.commitReceipt(accepted, fingerprint, env.command.kind);
-      this.transitionTask(task, 'cancelled', {
-        reason: command.reason ?? 'cancelled by user',
-        commandId: env.commandId,
-        cancelReason: command.reason ?? 'Cancelled by user',
+      const cancelled = buildTaskTransition({
+        worldId: this.worldId,
+        task,
+        to: 'cancelled',
+        options: {
+          reason: command.reason ?? 'cancelled by user',
+          commandId: env.commandId,
+          cancelReason: command.reason ?? 'Cancelled by user',
+        },
+        base: taskBase,
       });
+      this.commitAcceptedCommand(
+        accepted,
+        fingerprint,
+        env.command.kind,
+        receiptBase,
+        cancelled.updated,
+        cancelled.event,
+      );
       this.emitTelemetry({
         name: 'command.accepted',
         at: accepted.at,
@@ -817,18 +776,26 @@ export class CommandGateway {
     }
     const runId = this.ids.nextRunId(this.usedRunIds);
     const attempt = task.attempt + 1;
+    const receiptBase = this.advance();
+    const taskBase = this.advance();
     const accepted = this.receipt(env, true, false, 'accepted', { ...common, runId });
-    this.commitReceipt(accepted, fingerprint, env.command.kind);
-    this.transitionTask(task, 'queued', {
-      reason: command.reason ?? 'retry',
-      commandId: env.commandId,
-      nextRunId: runId,
-      attempt,
-      retry: true,
-      clearFailure: true,
-      clearCancelReason: true,
-      clearSummary: true,
+    const requeued = buildTaskTransition({
+      worldId: this.worldId,
+      task,
+      to: 'queued',
+      options: {
+        reason: command.reason ?? 'retry',
+        commandId: env.commandId,
+        nextRunId: runId,
+        attempt,
+        retry: true,
+        clearFailure: true,
+        clearCancelReason: true,
+        clearSummary: true,
+      },
+      base: taskBase,
     });
+    this.commitAcceptedCommand(accepted, fingerprint, env.command.kind, receiptBase, requeued.updated, requeued.event);
     this.queue.push(task.taskId);
     this.emitTelemetry({
       name: 'command.accepted',
@@ -866,9 +833,9 @@ export class CommandGateway {
   private startTask(task: TaskSnapshot): void {
     const adapter = this.providers.adapter(task.providerId);
     if (!adapter) {
-      this.transitionTask(task, 'failed', {
+      this.transitionTask(task, 'cancelled', {
         reason: 'provider-unavailable',
-        failure: `No executable adapter for ${task.providerId}`,
+        cancelReason: `No executable adapter for ${task.providerId}`,
       });
       return;
     }

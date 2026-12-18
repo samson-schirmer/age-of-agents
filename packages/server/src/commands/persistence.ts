@@ -12,7 +12,14 @@ export interface PersistedCommand {
 }
 
 export type PersistenceEntry =
-  | { kind: 'command'; command: PersistedCommand }
+  | {
+      kind: 'command';
+      command: PersistedCommand;
+      /** Task snapshot and counters produced by an accepted command, journaled in the same record. */
+      task?: TaskSnapshot;
+      revision?: number;
+      seq?: number;
+    }
   | { kind: 'task'; task: TaskSnapshot }
   | { kind: 'state'; revision: number; seq: number };
 
@@ -56,8 +63,12 @@ export class InMemoryCommandPersistence implements CommandPersistence {
       world = { commands: new Map(), tasks: new Map(), revision: 0, seq: 0 };
       this.worlds.set(worldId, world);
     }
-    if (entry.kind === 'command') world.commands.set(entry.command.commandId, entry.command);
-    else if (entry.kind === 'task') world.tasks.set(entry.task.taskId, entry.task);
+    if (entry.kind === 'command') {
+      world.commands.set(entry.command.commandId, entry.command);
+      if (entry.task) world.tasks.set(entry.task.taskId, entry.task);
+      if (entry.revision !== undefined) world.revision = Math.max(world.revision, entry.revision);
+      if (entry.seq !== undefined) world.seq = Math.max(world.seq, entry.seq);
+    } else if (entry.kind === 'task') world.tasks.set(entry.task.taskId, entry.task);
     else {
       world.revision = Math.max(world.revision, entry.revision);
       world.seq = Math.max(world.seq, entry.seq);

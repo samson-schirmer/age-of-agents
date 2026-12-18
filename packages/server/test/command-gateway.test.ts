@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import {
   DEMO_PROVIDER_ID,
   asAgentId,
+  asCommandId,
   asRunId,
   asTaskId,
   asWorldId,
@@ -19,10 +20,14 @@ import {
   type TaskStateEvent,
 } from '@agent-citadel/shared';
 import {
+  AgentRegistry,
   CommandGateway,
   DemoProviderAdapter,
   FileCommandPersistence,
+  InMemoryCommandPersistence,
+  type CommandPersistence,
   type CommandTelemetryEvent,
+  type PersistenceEntry,
   type ProviderAdapter,
   type RunCallbacks,
   type TelemetrySink,
@@ -508,6 +513,164 @@ describe('command gateway: capability gating, authorization and demo/real labels
   });
 });
 
+// Intent: review finding on agent registration: validate provider/execution and avoid scanning all agents per update.
+describe('command gateway: agent registration validation', () => {
+  it('rejects unknown providers and mismatched execution labels without listing every agent on updates', () => {
+    class CountingAgentRegistry extends AgentRegistry {
+      listCalls = 0;
+      list() {
+        this.listCalls += 1;
+        return super.list();
+      }
+    }
+    const registry = new CountingAgentRegistry();
+    const { gateway } = make({ gateway: { agents: registry } });
+    expect(registry.listCalls).toBe(0);
+    const broadcast: CommandDeltaEvent[] = [];
+    gateway.onEvent((event) => broadcast.push(event));
+
+    expect(() =>
+      gateway.registerAgent({
+        providerId: 'missing-provider',
+        execution: 'simulated',
+        observedSessionId: 'missing-session',
+      }),
+    ).toThrow(/Unknown provider/);
+    expect(() =>
+      gateway.registerAgent({
+        providerId: DEMO_PROVIDER_ID,
+        execution: 'real',
+        observedSessionId: 'sim-agent-0001',
+        displayName: 'Demo agent one',
+      }),
+    ).toThrow(/does not match provider/);
+
+    const unchanged = gateway.registerAgent({
+      providerId: DEMO_PROVIDER_ID,
+      execution: 'simulated',
+      observedSessionId: 'sim-agent-0001',
+      displayName: 'Demo agent one',
+    });
+    expect(unchanged.agentId).toBe('agent-demo-0001');
+    expect(broadcast).toHaveLength(0);
+    expect(registry.listCalls).toBe(0);
+
+    gateway.registerAgent({
+      providerId: DEMO_PROVIDER_ID,
+      execution: 'simulated',
+      observedSessionId: 'sim-agent-0001',
+      displayName: 'Renamed demo agent',
+    });
+    expect(broadcast).toHaveLength(1);
+    expect(broadcast[0]).toMatchObject({ kind: 'agent-registered', agent: { displayName: 'Renamed demo agent' } });
+    expect(registry.listCalls).toBe(0);
+  });
+});
+
+// Intent: review findings on illegal start transition and throwing adapter cancellation.
+describe('command gateway: provider failure handling', () => {
+  it('records a provider-unavailable queued task as a legal cancelled transition', () => {
+    const { gateway, agentId } = make();
+    const observed = gateway.registerAgent({
+      providerId: observationProviderId('claude'),
+      execution: 'observed',
+      observedSessionId: 'queued-without-adapter',
+    });
+    const queuedTask: TaskSnapshot = {
+      taskId: asTaskId('task-000099'),
+      worldId: gateway.worldId,
+      agentId: observed.agentId,
+      providerId: observationProviderId('claude'),
+      execution: 'observed',
+      prompt: 'queued task without executable adapter',
+      state: 'queued',
+      runId: asRunId('run-000099'),
+      attempt: 1,
+      createdByCommandId: asCommandId('cmd-seed'),
+      lastCommandId: asCommandId('cmd-seed'),
+      createdAt: 1,
+      updatedAt: 1,
+      transitions: [
+        {
+          from: null,
+          to: 'queued',
+          at: 1,
+          reason: 'assigned',
+          commandId: asCommandId('cmd-seed'),
+          runId: asRunId('run-000099'),
+        },
+      ],
+    };
+    const internals = gateway as unknown as {
+      tasks: Map<string, TaskSnapshot>;
+      startTask(task: TaskSnapshot): void;
+    };
+    internals.tasks.set(queuedTask.taskId, queuedTask);
+    const events: CommandEventV1[] = [];
+    gateway.onEvent((event) => events.push(event));
+    expect(() => internals.startTask(queuedTask)).not.toThrow();
+    const stored = gateway.state().tasks.find((task) => task.taskId === queuedTask.taskId);
+    expect(stored).toMatchObject({
+      state: 'cancelled',
+      cancelReason: 'No executable adapter for observation/claude',
+    });
+    expect(stored?.transitions.at(-1)).toMatchObject({
+      from: 'queued',
+      to: 'cancelled',
+      reason: 'provider-unavailable',
+    });
+    expect(events.map((event) => event.kind)).toEqual(['task-state']);
+    assertEventsValid(events);
+    void agentId;
+  });
+
+  it('restores the active run and rejects when the adapter throws during cancel', () => {
+    const callbacks = new Map<RunId, RunCallbacks>();
+    const throwingCancel: ProviderAdapter = {
+      descriptor: {
+        ...createDemoProviderDescriptor(),
+        providerId: 'test-throwing-cancel',
+        label: 'Test throwing-cancel stand-in',
+        limitations: ['Test stand-in; never performs external work.'],
+      },
+      startRun(_task, runId, cbs) {
+        callbacks.set(runId, cbs);
+      },
+      cancelRun() {
+        throw new Error('cancel exploded');
+      },
+      dispose() {
+        callbacks.clear();
+      },
+    };
+    const gateway = new CommandGateway({
+      worldId: asWorldId('world-test'),
+      adapters: [throwingCancel],
+      now: createTestClock().now,
+    });
+    created.push(gateway);
+    const agent = gateway.registerAgent({
+      providerId: 'test-throwing-cancel',
+      execution: 'simulated',
+      observedSessionId: 'throwing-session',
+    });
+    const assigned = gateway.handleCommand(assignEnvelope('cmd-throw-1', agent.agentId), { authorized: true });
+    const taskId = assigned.receipt!.taskId!;
+    const runId = assigned.receipt!.runId!;
+    const cancelled = gateway.handleCommand(cancelEnvelope('cmd-throw-2', taskId, runId, 'cancel crash'), {
+      authorized: true,
+    });
+    expect(cancelled.receipt).toMatchObject({ accepted: false, code: 'provider-error' });
+    assertEventsValid(cancelled.events);
+    expect(gateway.state().tasks.find((task) => task.taskId === taskId)).toMatchObject({
+      state: 'running',
+      runId,
+    });
+    callbacks.get(runId)!.completed(runId, 'finished after refused cancel');
+    expect(gateway.state().tasks.find((task) => task.taskId === taskId)).toMatchObject({ state: 'completed' });
+  });
+});
+
 describe('command gateway: resync snapshots and deltas', () => {
   // Intent: the command-core goal requires resync snapshots and incremental deltas for reconnect.
   it('serves a snapshot then contiguous deltas and matches a fresh snapshot', () => {
@@ -789,4 +952,69 @@ describe('command gateway: telemetry hooks and persistence boundary', () => {
     expect(reloaded.commands.map((command) => command.commandId).sort()).toEqual(['cmd-p1', 'cmd-p2', 'cmd-p3']);
     expect(validateCommandEvent(gateway2.resync()).ok).toBe(true);
   });
+  it('journals accepted commands atomically with their resulting task and recovers from a failed append', () => {
+    const inner = new InMemoryCommandPersistence();
+    const entries: PersistenceEntry[] = [];
+    let failAcceptedAppend = true;
+    const persistence: CommandPersistence = {
+      load: (worldId) => inner.load(worldId),
+      append: (worldId, entry) => {
+        if (failAcceptedAppend && entry.kind === 'command' && entry.command.receipt.accepted) {
+          failAcceptedAppend = false;
+          throw new Error('journal append failed');
+        }
+        inner.append(worldId, entry);
+        entries.push(entry);
+      },
+    };
+    const { gateway, scheduler, agentId } = make({
+      gateway: { persistence, maxConcurrency: 1 },
+      demo: { outcome: () => 'failure' },
+    });
+    const revisionBeforeFailure = gateway.state().revision;
+    expect(() => gateway.handleCommand(assignEnvelope('cmd-atomic-1', agentId), { authorized: true })).toThrow(
+      'journal append failed',
+    );
+    expect(gateway.state().revision).toBe(revisionBeforeFailure);
+    expect(gateway.state().tasks).toHaveLength(0);
+    expect(gateway.state().queue).toMatchObject({ queued: 0, running: 0 });
+
+    const accepted = gateway.handleCommand(assignEnvelope('cmd-atomic-1', agentId), { authorized: true });
+    expect(accepted.receipt).toMatchObject({ accepted: true, duplicate: false });
+    const taskId = accepted.receipt!.taskId!;
+    const firstRunId = accepted.receipt!.runId!;
+    const acceptedWrites = () =>
+      entries.filter(
+        (entry): entry is Extract<PersistenceEntry, { kind: 'command' }> =>
+          entry.kind === 'command' && entry.command.receipt.accepted,
+      );
+    expect(acceptedWrites()).toHaveLength(1);
+    expect(acceptedWrites()[0].task).toMatchObject({ taskId, state: 'queued', runId: firstRunId });
+    const loaded = inner.load(gateway.worldId);
+    expect(loaded.commands.map((command) => command.commandId)).toContain('cmd-atomic-1');
+    expect(loaded.tasks.map((task) => task.taskId)).toContain(taskId);
+    expect(gateway.handleCommand(assignEnvelope('cmd-atomic-1', agentId), { authorized: true }).receipt).toMatchObject(
+      { accepted: true, duplicate: true, taskId, runId: firstRunId },
+    );
+
+    scheduler.fireNext();
+    const retried = gateway.handleCommand(retryEnvelope('cmd-atomic-retry', asTaskId(taskId)), { authorized: true });
+    expect(retried.receipt?.accepted).toBe(true);
+    const retryWrite = acceptedWrites().find((entry) => entry.command.commandId === 'cmd-atomic-retry');
+    expect(retryWrite?.task).toMatchObject({ taskId, state: 'queued', runId: retried.receipt?.runId });
+
+    const second = gateway.handleCommand(assignEnvelope('cmd-atomic-2', agentId, 'second queued task'), {
+      authorized: true,
+    });
+    expect(second.receipt?.accepted).toBe(true);
+    const secondTaskId = second.receipt!.taskId!;
+    const cancelled = gateway.handleCommand(
+      cancelEnvelope('cmd-atomic-cancel', secondTaskId, second.receipt!.runId!, 'cancel queued task'),
+      { authorized: true },
+    );
+    expect(cancelled.receipt?.accepted).toBe(true);
+    const cancelWrite = acceptedWrites().find((entry) => entry.command.commandId === 'cmd-atomic-cancel');
+    expect(cancelWrite?.task).toMatchObject({ taskId: secondTaskId, state: 'cancelled' });
+  });
+
 });
