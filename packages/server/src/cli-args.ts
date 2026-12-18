@@ -1,4 +1,5 @@
 import { SERVER_PORT } from '@agent-citadel/shared';
+import { SIM_AGENT_PRESETS, SIM_SCENARIOS, type SimConfig, type SimScenario } from './simulator/types.js';
 
 /**
  * Browser opening mode:
@@ -13,6 +14,21 @@ export interface CliOptions {
   demo: boolean;
   open: OpenMode;
   help: boolean;
+  /** Demo simulator flags; undefined means the simulator defaults apply. */
+  sim?: Partial<SimConfig>;
+  faultsSpec?: string;
+}
+
+function parseIntArg(flag: string, value: string | undefined): number {
+  if (value === undefined || value === '') throw new Error(`Invalid ${flag}: (missing)`);
+  const n = Number(value);
+  if (!Number.isInteger(n)) throw new Error(`Invalid ${flag}: ${value}`);
+  return n;
+}
+
+function parseScenario(value: string | undefined): SimScenario {
+  if (value && (SIM_SCENARIOS as readonly string[]).includes(value)) return value as SimScenario;
+  throw new Error(`Invalid --scenario: ${value ?? '(missing)'} (choose ${SIM_SCENARIOS.join(', ')})`);
 }
 
 function parsePort(value: string | undefined): number {
@@ -36,6 +52,18 @@ export function parseArgs(argv: string[]): CliOptions {
     else if (arg === '--help' || arg === '-h') opts.help = true;
     else if (arg === '--port' || arg === '-p') opts.port = parsePort(argv[++i]);
     else if (arg.startsWith('--port=')) opts.port = parsePort(arg.slice('--port='.length));
+    else if (arg === '--agents') opts.sim = { ...opts.sim, agents: parseIntArg(arg, argv[++i]) };
+    else if (arg.startsWith('--agents=')) opts.sim = { ...opts.sim, agents: parseIntArg('--agents', arg.slice('--agents='.length)) };
+    else if (arg === '--seed') opts.sim = { ...opts.sim, seed: parseIntArg(arg, argv[++i]) };
+    else if (arg.startsWith('--seed=')) opts.sim = { ...opts.sim, seed: parseIntArg('--seed', arg.slice('--seed='.length)) };
+    else if (arg === '--scenario') opts.sim = { ...opts.sim, scenario: parseScenario(argv[++i]) };
+    else if (arg.startsWith('--scenario=')) opts.sim = { ...opts.sim, scenario: parseScenario(arg.slice('--scenario='.length)) };
+    else if (arg === '--loop-ms') opts.sim = { ...opts.sim, loopMs: parseIntArg(arg, argv[++i]) };
+    else if (arg.startsWith('--loop-ms=')) opts.sim = { ...opts.sim, loopMs: parseIntArg('--loop-ms', arg.slice('--loop-ms='.length)) };
+    else if (arg === '--pause-at') opts.sim = { ...opts.sim, pauseAtMs: parseIntArg(arg, argv[++i]) };
+    else if (arg.startsWith('--pause-at=')) opts.sim = { ...opts.sim, pauseAtMs: parseIntArg('--pause-at', arg.slice('--pause-at='.length)) };
+    else if (arg === '--faults') opts.faultsSpec = argv[++i] ?? '';
+    else if (arg.startsWith('--faults=')) opts.faultsSpec = arg.slice('--faults='.length);
     else throw new Error(`Unknown option: ${arg}`);
   }
   return opts;
@@ -67,4 +95,10 @@ export function parseSubcommand(argv: string[]): { command: Subcommand; rest: st
     return { command: first, rest: argv.slice(1) };
   }
   return { command: 'serve', rest: argv };
+}
+
+/** Simulator config assembled from CLI flags; the fault spec is parsed by the server. */
+export function simConfigFromCli(opts: CliOptions): Partial<SimConfig> | undefined {
+  if (!opts.sim && opts.faultsSpec === undefined) return undefined;
+  return { ...(opts.sim ?? {}) };
 }

@@ -6,9 +6,11 @@ import type {
   PendingQuestion,
   PeonSnapshot,
   ProjectArsenal,
+  SimulationInfo,
   TranscriptLine,
 } from '@agent-citadel/shared';
 import { deriveNotification, DEDUP_WINDOW, MAX_VISIBLE, type Notification } from './notifications';
+import { gateSimEvent, recordApplied } from './sim-metrics';
 
 interface WorldStore {
   connected: boolean;
@@ -37,7 +39,10 @@ interface WorldStore {
   openQuestionId?: string;
   /** Session ids the app launched via the SDK (drive the reply/stop footer). */
   sdkSessionIds: Record<string, true>;
+  /** Demo simulator description from `/health`; present only in simulated demo mode. */
+  simulation?: SimulationInfo;
   setConnected(connected: boolean): void;
+  setSimulation(simulation?: SimulationInfo): void;
   select(sessionId?: string): void;
   selectBuilding(buildingId?: string): void;
   setAutofollow(on: boolean): void;
@@ -72,6 +77,7 @@ export const useWorld = create<WorldStore>((set) => ({
   pending: {},
   sdkSessionIds: {},
   setConnected: (connected) => set({ connected }),
+  setSimulation: (simulation) => set({ simulation }),
   // Unit and building selection are mutually exclusive (one right-side panel).
   // Reset autofollow only when the target CHANGES (opt-in per agent): clicking
   // the already followed unit does not break follow, switching to another does.
@@ -88,7 +94,8 @@ export const useWorld = create<WorldStore>((set) => ({
   selectProject: (selectedProjectDir) => set({ selectedProjectDir }),
   openQuestion: (openQuestionId) => set({ openQuestionId }),
   markSdkSession: (sessionId) => set((s) => ({ sdkSessionIds: { ...s.sdkSessionIds, [sessionId]: true } })),
-  apply: (event) =>
+  apply: (event) => {
+    if (!gateSimEvent(event).apply) return;
     set((state) => {
       switch (event.type) {
         case 'snapshot':
@@ -168,7 +175,9 @@ export const useWorld = create<WorldStore>((set) => ({
         default:
           return state;
       }
-    }),
+    });
+    recordApplied(event);
+  },
 }));
 
 // Dev-only handle for debugging the live world from the console (for example

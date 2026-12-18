@@ -34,7 +34,7 @@
       "title": "Deterministic simulator and evaluation harness",
       "phase": "0B",
       "kind": "implement",
-      "status": "next",
+      "status": "done",
       "dependencies": [
         "0A"
       ],
@@ -46,7 +46,11 @@
         "Baseline measurements at 20/100/500 agents and regression gates"
       ],
       "evidence": [
-        "docs/command-mode/EVALUATION.md"
+        "docs/command-mode/EVALUATION.md",
+        "docs/command-mode/baselines/benchmark-baseline.json",
+        "docs/command-mode/baselines/screenshots/",
+        "eval/perf-gates.json",
+        "e2e/"
       ]
     },
     {

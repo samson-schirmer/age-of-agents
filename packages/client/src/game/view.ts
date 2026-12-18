@@ -110,6 +110,9 @@ export class GameView {
   private unsubscribeMapping?: () => void;
   private ready = false; // app.init() resolved, app.destroy() may be called
   private destroyed = false; // init()/destroy() race guard (theme change during load)
+  /** `?eval=frozen` stops animation so visual-regression captures are deterministic. */
+  private readonly frozen =
+    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('eval') === 'frozen';
 
   constructor(
     private readonly theme: ThemeDef,
@@ -298,6 +301,41 @@ export class GameView {
     const { heroes, peons, missions, selectedProjectDir } = useWorld.getState();
     this.reconcile(heroes, peons, missions, selectedProjectDir);
     activeView = this;
+    if (this.frozen) {
+      this.app.ticker.stop();
+      this.app.render();
+    }
+  }
+
+  isReady(): boolean {
+    return this.ready && !this.destroyed;
+  }
+
+  cameraZoom(): number {
+    return this.viewport ? this.viewport.scaled : 0;
+  }
+
+  /** Screen-space centers of live units, used by E2E tests to click real sprites. */
+  unitScreenPositions(): { id: string; x: number; y: number; isPeon: boolean }[] {
+    if (!this.viewport) return [];
+    return [...this.units.values()].map((unit) => {
+      // Units live inside the transformed world layer, so convert through the
+      // full parent chain rather than treating container.x/y as viewport space.
+      const point = unit.container.getGlobalPosition();
+      return { id: unit.id, x: point.x, y: point.y, isPeon: unit.isPeon };
+    });
+  }
+
+  /** Applies selection changes and redraws once in frozen (eval) mode. */
+  renderFrozen(): void {
+    if (!this.frozen || !this.ready || this.destroyed) return;
+    const selected = useWorld.getState().selectedSessionId;
+    for (const [id, unit] of this.units) {
+      unit.setBubbleForced(id === selected);
+      unit.setSelected(id === selected);
+      unit.update(0);
+    }
+    this.app.render();
   }
 
   destroy(): void {
@@ -523,6 +561,7 @@ export class GameView {
         }
       }
     }
+    if (this.frozen && this.ready) this.app.render();
   }
 
   /** Peon finishes service: returns to parent (or citadel) with a crate and disappears. */

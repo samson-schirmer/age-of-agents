@@ -17,7 +17,12 @@ describe('startServer', () => {
     expect(running.port).toBeGreaterThan(0);
     const res = await fetch(`http://localhost:${running.port}/health`);
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true, demo: true });
+    // Demo mode now advertises the seeded simulator that drives the realm.
+    expect(await res.json()).toMatchObject({
+      ok: true,
+      demo: true,
+      simulation: { scenario: 'standard', agents: 20, seed: 1, loopMs: 60000, paused: false },
+    });
   });
 
   it('serves client index.html from webRoot', async () => {

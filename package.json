@@ -40,9 +40,14 @@
     "build:web": "npm run build -w @agent-citadel/client",
     "build:server": "node scripts/build-server.mjs",
     "build": "npm run build:web && npm run build:server",
-    "prepublishOnly": "npm run build && npm test"
+    "prepublishOnly": "npm run build && npm test",
+    "sim:replay": "tsx packages/server/src/simulator/cli.ts",
+    "test:e2e": "npm run build && playwright test",
+    "bench": "node eval/benchmark.mjs",
+    "bench:gate": "node eval/benchmark.mjs --gate --skip-build"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "concurrently": "^9.1.0",
     "esbuild": "^0.28.1",
     "pngjs": "^7.0.0"

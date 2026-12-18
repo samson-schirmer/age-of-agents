@@ -1,6 +1,7 @@
 import { WS_PATH, type GameEvent, type QuestionAnswer } from '@agent-citadel/shared';
 import { useWorld } from './store';
 import { getToken } from './api';
+import { noteSocketOpen, setResyncRequester } from './sim-metrics';
 
 let current: WebSocket | undefined;
 
@@ -8,6 +9,12 @@ let current: WebSocket | undefined;
 export function connectWorld(): void {
   const protocol = location.protocol === 'https:' ? 'wss' : 'ws';
   let retryMs = 1000;
+
+  setResyncRequester(() => {
+    if (current && current.readyState === WebSocket.OPEN) {
+      current.send(JSON.stringify({ type: 'resync' }));
+    }
+  });
 
   const open = async () => {
     const token = await getToken();
@@ -17,6 +24,7 @@ export function connectWorld(): void {
     socket.onopen = () => {
       retryMs = 1000;
       useWorld.getState().setConnected(true);
+      noteSocketOpen();
     };
     socket.onmessage = (msg) => {
       const event = JSON.parse(msg.data as string) as GameEvent;
@@ -26,7 +34,8 @@ export function connectWorld(): void {
       if (current === socket) current = undefined;
       useWorld.getState().setConnected(false);
       setTimeout(open, retryMs);
-      retryMs = Math.min(retryMs * 2, 15_000);
+      // Cap the backoff so a restored connection is used within the 5 s reconnect target.
+      retryMs = Math.min(retryMs * 2, 2000);
     };
   };
 

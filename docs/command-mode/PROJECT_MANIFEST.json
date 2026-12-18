@@ -71,7 +71,11 @@
       "shared": "npm run build -w @agent-citadel/shared",
       "client": "npm run build -w @agent-citadel/client",
       "server": "npm run build -w @agent-citadel/server"
-    }
+    },
+    "sim:replay": "npm run sim:replay -- --agents 20 --seed 7 --scenario standard --json",
+    "test:e2e": "npm run test:e2e",
+    "bench": "npm run bench",
+    "bench:gate": "npm run bench:gate"
   },
   "baseline": {
     "completedAt": "2026-12-17",
@@ -220,5 +224,101 @@
     "Metered agent runs and paid API calls",
     "Paid creative credits and final art direction",
     "Remote publication, new remote resources, upstream PRs/issues or maintainer contact"
-  ]
+  ],
+  "phase0B": {
+    "completedAt": "2026-12-17",
+    "status": "complete locally; pending independent Careful review",
+    "branch": "inf/deterministic-simulator-and-evaluation-harness-1a21",
+    "simulator": {
+      "presets": [
+        5,
+        20,
+        100,
+        500
+      ],
+      "scenarios": [
+        "standard",
+        "bursts",
+        "visual"
+      ],
+      "seed": "mulberry32 logical-time trace sealed with schema and SHA-256 digest",
+      "coverageCases": 15,
+      "deliveryFaults": [
+        "duplicateEvery",
+        "reorderEvery",
+        "delayMs/delayEvery",
+        "burstEveryMs/burstSize",
+        "ambiguousAckEvery",
+        "disconnectAtMs"
+      ]
+    },
+    "tests": {
+      "npmTest": {
+        "exit": 0,
+        "files": 97,
+        "tests": 604,
+        "serverFiles": 60,
+        "serverTests": 371,
+        "clientFiles": 37,
+        "clientTests": 233
+      },
+      "e2e": {
+        "command": "npm run test:e2e",
+        "tests": 11,
+        "visualBaselines": 4,
+        "viewport": "1440x900"
+      }
+    },
+    "benchmarkBaseline": {
+      "file": "docs/command-mode/baselines/benchmark-baseline.json",
+      "machine": "Apple M4 Mac mini, 16 GB unified memory, macOS 27.2.1, Node 22.22.3, Chrome 159",
+      "levels": {
+        "20": {
+          "avgFps": 12.6,
+          "frameP95Ms": 116.7,
+          "renderLagP95Ms": 123,
+          "jsHeapMb": 28.65,
+          "serverRssMb": 74.8,
+          "browserRssMb": 826.6,
+          "backlogEnd": 4
+        },
+        "100": {
+          "avgFps": 13.6,
+          "frameP95Ms": 133.3,
+          "renderLagP95Ms": 128,
+          "jsHeapMb": 52.16,
+          "serverRssMb": 98.2,
+          "browserRssMb": 922.3,
+          "backlogEnd": 0
+        },
+        "500": {
+          "avgFps": 10.6,
+          "frameP95Ms": 133.4,
+          "renderLagP95Ms": 1371,
+          "jsHeapMb": 91.35,
+          "serverRssMb": 134.1,
+          "browserRssMb": 1190.8,
+          "backlogEnd": 4171
+        }
+      },
+      "gate": "eval/perf-gate.mjs with eval/perf-gates.json; fresh run PASS, crafted regression exits 1",
+      "missedTargets": [
+        "20 agents >= 60 FPS / <= 16.7 ms p95",
+        "500 agents event lag p95 <= 150 ms"
+      ]
+    },
+    "visualBaselines": [
+      "docs/command-mode/baselines/screenshots/demo-fantasy.png",
+      "docs/command-mode/baselines/screenshots/demo-fantasy-selected.png",
+      "docs/command-mode/baselines/screenshots/demo-scifi.png",
+      "docs/command-mode/baselines/screenshots/demo-scifi-selected.png"
+    ],
+    "preExistingDefectsRemaining": [
+      "server tsc TS7006 packages/server/src/server.ts:201",
+      "30 npm audit findings",
+      "upstream #13 loopback token trust",
+      "favicon 404",
+      "PixiJS cache-key warnings on theme switch"
+    ]
+  }
 }

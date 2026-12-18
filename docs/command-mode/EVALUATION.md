@@ -108,3 +108,103 @@ real-display measurement. The agreed benchmark target for future 60 FPS gates is
 - Product/agent evaluation: validated task success, cost and time per success, retries, coordination
   reliability, tokens per useful result, human interventions; RTS vs terminal baseline; visual quality
   rubric; separate approval for real-agent execution.
+
+## Phase 0B evaluation harness (2026-12-17)
+
+Delivered seeded deterministic simulation, scripted replay, fault injection, visibly labelled demo runs,
+Playwright E2E, visual regression baselines on both themes, and a benchmark runner with regression gates.
+All work is local-only; no credentials, paid calls or remote resources were used.
+
+### Simulator and replay
+
+- `packages/shared/src/sim.ts` and `packages/server/src/simulator/` implement a seeded (`mulberry32`)
+  logical-time discrete-event generator. The trace is sealed with a schema version and SHA-256 digest;
+  agent spawn, tasks, tool calls, subagents, waits, approvals, cancellation, failures, ambiguous acks,
+  reconnects, resource accounting and bursts are all logical events, not wall-clock timers.
+- `normalizeConfig` accepts 1–500 agents (presets 5/20/100/500), seeds, three scenarios (`standard`,
+  `bursts`, `visual`) and loop/pause timings. `generateTrace` output for seed 7 is pinned by golden digests
+  in `packages/server/test/fixtures/sim-digests.json`; identical inputs reproduce identical bytes and
+  digests in the tests.
+- The 15 workload cases (idle, busy, tool-calls, subagents, success, failure, delays, cancellation,
+  approvals, reconnect, ambiguous-ack, resource-accounting, bursts, duplicate-delivery,
+  out-of-order-delivery) are covered across every preset once delivery faults are included
+  (`mergeDeliveryCoverage`); the 500-agent trace covers all cases by itself.
+- Scripted replay: `packages/server/test/fixtures/scripted-demo.json` is validated and compiled by
+  `traceFromScript` (stable ordering by `at`).
+- Fault injection is layered at delivery: `duplicateEvery`, `reorderEvery`, `delayMs` + `delayEvery`,
+  `burstEveryMs`/`burstSize`, `ambiguousAckEvery`, `disconnectAtMs`. CLI flags mirror the generator:
+  `npm run sim:replay -- --agents 20 --seed 7 --scenario standard --faults duplicateEvery=7 --json`.
+- Demo mode (`--demo`) runs the seeded simulator and exposes `/sim/status`; `/health` carries the
+  `simulation` block. Non-demo observation mode omits it.
+
+### Client labelling, sequencing and evaluation hook
+
+- `SimulationBanner` renders `SIMULATED · <scenario> · <agents> agents · seed <seed>` (plus active faults)
+  in both themes; it is absent in observation mode (verified by E2E).
+- The client sequencing gate drops duplicate/stale `sim.seq` events, requests a snapshot resync on gaps
+  (throttled) and counts duplicates, gaps, resyncs and reconnects. Reconnect backoff is capped at 2 s.
+- `window.__aoaEval` exposes read-only metrics, unit screen positions, resetMetrics and renderScene for
+  E2E and benchmark harnesses; it is not a gameplay input path.
+- `?eval=frozen` stops the ticker and zeroes unit animation time so visual captures are deterministic;
+  `--pause-at <ms>` freezes the server trace for repeatable scenes.
+
+### Test layers and commands
+
+| Layer | Command | Coverage added in 0B |
+| --- | --- | --- |
+| Unit, property, contract | `npm test` | Simulator determinism/digests/coverage/properties (`simulator.test.ts`), replay/fault ordering (`simulator-replay-faults.test.ts`), server integration and fault boundary (`simulator-server.test.ts`), CLI flags (`sim-cli-args.test.ts`), regression gate CLI (`benchmark-gate.test.ts`), client gate/store (`packages/client/tests/sim-metrics.test.ts`), 500-agent load budget |
+| Playwright E2E | `npm run test:e2e` (builds, then 11 tests) | Demo label, unit click + side panel + close, theme switch, zoom controls, reconnect ≤5 s, observation mode without label, duplicate/out-of-order faults with resync and reconnect |
+| Visual regression | part of `npm run test:e2e` | 4 baselines at 1440×900 in both themes: default scene and selected-unit side panel |
+| Performance/load + gate | `npm run bench`, `npm run bench:gate` | 20/100/500 agents: FPS, frame time, memory, event lag, throughput, backlog, CPU, GPU; ratio gate vs recorded baseline |
+
+Visual baselines live in `docs/command-mode/baselines/screenshots/` (`demo-fantasy.png`,
+`demo-fantasy-selected.png`, `demo-scifi.png`, `demo-scifi-selected.png`); Playwright compares them with
+`maxDiffPixelRatio: 0.001` after `--pause-at` and frozen rendering. Because the visual pages open only
+after the simulator pauses, every run starts from the identical snapshot with no timing-dependent toasts.
+
+### Benchmark baseline (this Mac mini, Apple M4, 16 GB, macOS 27.2.1, Node 22.22.3, Chrome 159)
+
+Runner: `node eval/benchmark.mjs --save-baseline` drives the built app (`dist/cli.js --demo --seed 7 --scenario standard
+--loop-ms 60000`) in headless Chrome via the installed channel at 1440×900, 1500 ms warmup, 6000 ms
+sampling window. Frame times are `requestAnimationFrame` deltas; event lag is `renderLag` measured from
+server `emittedAt` to the next animation frame; memory combines `performance.memory` JS heap with `ps`
+RSS for the server and browser process trees; CPU is `ps` time delta; GPU is the WebGL renderer string
+plus `IOAccelerator` "Device Utilization %" samples. Baseline JSON:
+`docs/command-mode/baselines/benchmark-baseline.json`.
+
+| Agents | Avg FPS | Frame p95 ms | Frames over 16.7 ms | JS heap MB | Server RSS MB | Browser RSS MB | Event lag p95 ms | Events/s | CPU % srv/browser | GPU util % |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 20 | 12.6 | 116.7 | 72/77 | 28.7 | 74.8 | 826.6 | 123 | 68.5 | 1.3 / 28.5 | 9 |
+| 100 | 13.6 | 133.3 | 67/83 | 52.2 | 98.2 | 922.3 | 128 | 314.1 | 2.3 / 44.4 | 15 |
+| 500 | 10.6 | 133.4 | 60/65 | 91.4 | 134.1 | 1190.8 | 1371 | 1280.6 | 4.9 / 116.0 | 10 |
+
+500-agent `backlogEnd` was 4171 events at the end of the sampling window; duplicate/gap/resync counts at
+20 and 100 were zero. A second full run for the gate reported 15.0/15.9/11.0 FPS, 117/129/1465 ms event
+lag p95 and PASS against the recorded baseline.
+
+Regression gate (`eval/perf-gate.mjs` + `eval/perf-gates.json`): a fresh run fails when average FPS drops
+below 0.75× the baseline, p95 frame time exceeds 1.35×, JS heap/server/browser RSS exceed 1.3×, render lag
+p95 exceeds 2.0×, or backlog exceeds `max(5, 1.5× baseline)`. A crafted regression (FPS 5 at 20 agents,
+browser RSS 2000 MB at 100, render p95 4000 ms and backlog 9000 at 500) exits 1 with a PASS/FAIL report;
+the unit test `benchmark-gate.test.ts` exercises each violation and the missing-level path. Absolute
+targets are reported separately from PASS/FAIL because the recorded headless baseline misses them:
+60 FPS / p95 16.7 ms at 20 agents (measured 12.6 FPS / 116.7 ms) and 150 ms event-lag p95 at 500 agents
+(measured 1371 ms); 20 and 100 agents meet the 150 ms lag target.
+
+### Caveats and limits
+
+- Headless `requestAnimationFrame` scheduling is not a GPU-composited display measurement; the ~13 FPS
+  baseline resembles the Phase 0A headless demo (~15–17 FPS with 2 sessions) and cannot certify 60 FPS on
+  a real screen. A real-display measurement remains an open follow-up; the gate is relative to this
+  recorded baseline method.
+- At 500 agents the client lags behind the 1280 events/s stream (p95 event lag 1371 ms, backlog 4171)
+  and the lag sample buffer caps at 4000 samples; this is the measured baseline, not a pass of the 150 ms
+  target. Render batching/culling is future measured optimization work.
+- Reconnect is verified by stopping the server and restarting it on the same port while keeping the
+  session-token file, then asserting reconnect and resync within 5 s (E2E). Browser offline emulation did
+  not tear down an idle WebSocket in headless Chrome, so an OS-level network cut is not separately proven.
+- Visual baselines are tied to Chrome 159 on macOS at 1440×900 with device scale factor 1 and frozen
+  animation; font/GPU differences on another machine can require regenerating them.
+- Pre-existing server `TS7006` at `packages/server/src/server.ts` remains unfixed; the root build still
+  skips server `tsc`. No real provider adapter execution, metered run or product/agent quality rubric
+  measurement is in this phase (those stay in Phase 0C / Phase 3 approval gates).

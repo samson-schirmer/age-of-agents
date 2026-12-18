@@ -1,0 +1,265 @@
+{
+  "schema": 1,
+  "generatedAt": "2026-12-18T01:18:30.066Z",
+  "machine": {
+    "cpu": "Apple M4",
+    "memGb": 17,
+    "os": "darwin 27.2.0",
+    "node": "v22.22.3",
+    "chrome": "Google Chrome (channel)"
+  },
+  "method": {
+    "browser": "Playwright chromium with installed Google Chrome channel, headless, 1440x900, device scale 1",
+    "frameTiming": "requestAnimationFrame deltas over durationMs after warmup",
+    "eventLag": "server emittedAt to client apply and next animation frame",
+    "memory": "performance.memory JS heap + ps RSS of server and browser process trees",
+    "cpu": "ps cumulative CPU time delta over measurement window",
+    "gpu": "WebGL renderer string + IOAccelerator Device Utilization % samples",
+    "workload": "seeded standard simulator loop (deterministic trace order)"
+  },
+  "seed": 7,
+  "durationMs": 6000,
+  "levels": {
+    "20": {
+      "agents": 20,
+      "seed": 7,
+      "scenario": "standard",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "durationMs": 6000,
+      "wallSec": 6.27,
+      "trace": {
+        "digest": "6ae9e0c9f4cc3275c852828d91a9329832401f138aaa490496220f98dbf5e028",
+        "traceEvents": 5281,
+        "eventsEmitted": 994,
+        "gameEventsEmitted": 801
+      },
+      "fps": {
+        "frames": 77,
+        "avgFps": 12.63,
+        "p50FrameMs": 83.4,
+        "p95FrameMs": 116.7,
+        "p99FrameMs": 133.4,
+        "minFrameMs": 16.6,
+        "maxFrameMs": 133.4,
+        "framesOverBudget": 72,
+        "budgetMs": 16.7
+      },
+      "eventLag": {
+        "appliedInWindow": 430,
+        "throughputPerSec": 68.5,
+        "applyLag": {
+          "samples": 427,
+          "p50Ms": 1,
+          "p95Ms": 6,
+          "p99Ms": 11,
+          "maxMs": 12
+        },
+        "renderLag": {
+          "samples": 427,
+          "p50Ms": 56,
+          "p95Ms": 123,
+          "p99Ms": 138,
+          "maxMs": 141
+        },
+        "backlogEnd": 4,
+        "duplicatesIgnored": 0,
+        "gapsDetected": 0,
+        "resyncsRequested": 0
+      },
+      "memory": {
+        "jsHeapUsedMb": 28.65,
+        "jsHeapTotalMb": 54.12,
+        "serverRssMb": 74.8,
+        "peakServerRssMb": 83.8,
+        "browserRssMb": 826.6,
+        "peakBrowserRssMb": 826.6
+      },
+      "cpu": {
+        "serverPercent": 1.3,
+        "browserPercent": 28.5
+      },
+      "gpu": {
+        "webgl": {
+          "vendor": "Google Inc. (Apple)",
+          "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)"
+        },
+        "utilizationPercent": 9,
+        "samples": 7,
+        "note": "Device Utilization % from IOAccelerator; headless Chrome may stay on software rendering"
+      },
+      "taskOutcomes": {
+        "succeeded": 30,
+        "failed": 8,
+        "cancelled": 8
+      },
+      "heroes": 20,
+      "errors": []
+    },
+    "100": {
+      "agents": 100,
+      "seed": 7,
+      "scenario": "standard",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "durationMs": 6000,
+      "wallSec": 6.2,
+      "trace": {
+        "digest": "a9a00948e1d81215089ed6a2c623bc3a0b9774cc2d95bf57a02b273a4b082983",
+        "traceEvents": 43426,
+        "eventsEmitted": 3003,
+        "gameEventsEmitted": 2428
+      },
+      "fps": {
+        "frames": 83,
+        "avgFps": 13.59,
+        "p50FrameMs": 66.8,
+        "p95FrameMs": 133.3,
+        "p99FrameMs": 150,
+        "minFrameMs": 16.6,
+        "maxFrameMs": 150,
+        "framesOverBudget": 67,
+        "budgetMs": 16.7
+      },
+      "eventLag": {
+        "appliedInWindow": 1947,
+        "throughputPerSec": 314.1,
+        "applyLag": {
+          "samples": 1933,
+          "p50Ms": 2,
+          "p95Ms": 9,
+          "p99Ms": 23,
+          "maxMs": 25
+        },
+        "renderLag": {
+          "samples": 1933,
+          "p50Ms": 53,
+          "p95Ms": 128,
+          "p99Ms": 145,
+          "maxMs": 151
+        },
+        "backlogEnd": 0,
+        "duplicatesIgnored": 0,
+        "gapsDetected": 0,
+        "resyncsRequested": 0
+      },
+      "memory": {
+        "jsHeapUsedMb": 52.16,
+        "jsHeapTotalMb": 98.59,
+        "serverRssMb": 98.2,
+        "peakServerRssMb": 142.3,
+        "browserRssMb": 922.3,
+        "peakBrowserRssMb": 922.2
+      },
+      "cpu": {
+        "serverPercent": 2.3,
+        "browserPercent": 44.4
+      },
+      "gpu": {
+        "webgl": {
+          "vendor": "Google Inc. (Apple)",
+          "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)"
+        },
+        "utilizationPercent": 15,
+        "samples": 7,
+        "note": "Device Utilization % from IOAccelerator; headless Chrome may stay on software rendering"
+      },
+      "taskOutcomes": {
+        "succeeded": 90,
+        "failed": 23,
+        "cancelled": 23
+      },
+      "heroes": 100,
+      "errors": []
+    },
+    "500": {
+      "agents": 500,
+      "seed": 7,
+      "scenario": "standard",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "durationMs": 6000,
+      "wallSec": 6.31,
+      "trace": {
+        "digest": "b3e9a2479601e9253f37852edddbf37d3ffb96c208a5ec40d23f8a0fe9f6ed1c",
+        "traceEvents": 274553,
+        "eventsEmitted": 18109,
+        "gameEventsEmitted": 14608
+      },
+      "fps": {
+        "frames": 65,
+        "avgFps": 10.61,
+        "p50FrameMs": 100,
+        "p95FrameMs": 133.4,
+        "p99FrameMs": 216.7,
+        "minFrameMs": 16.6,
+        "maxFrameMs": 216.7,
+        "framesOverBudget": 60,
+        "budgetMs": 16.7
+      },
+      "eventLag": {
+        "appliedInWindow": 8082,
+        "throughputPerSec": 1280.6,
+        "applyLag": {
+          "samples": 4000,
+          "p50Ms": 575,
+          "p95Ms": 1317,
+          "p99Ms": 1394,
+          "maxMs": 1419
+        },
+        "renderLag": {
+          "samples": 4000,
+          "p50Ms": 647,
+          "p95Ms": 1371,
+          "p99Ms": 1456,
+          "maxMs": 1482
+        },
+        "backlogEnd": 4171,
+        "duplicatesIgnored": 0,
+        "gapsDetected": 0,
+        "resyncsRequested": 0
+      },
+      "memory": {
+        "jsHeapUsedMb": 91.35,
+        "jsHeapTotalMb": 158.4,
+        "serverRssMb": 134.1,
+        "peakServerRssMb": 353,
+        "browserRssMb": 1190.8,
+        "peakBrowserRssMb": 1195.9
+      },
+      "cpu": {
+        "serverPercent": 4.9,
+        "browserPercent": 116
+      },
+      "gpu": {
+        "webgl": {
+          "vendor": "Google Inc. (Apple)",
+          "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)"
+        },
+        "utilizationPercent": 10,
+        "samples": 7,
+        "note": "Device Utilization % from IOAccelerator; headless Chrome may stay on software rendering"
+      },
+      "taskOutcomes": {
+        "succeeded": 554,
+        "failed": 139,
+        "cancelled": 150
+      },
+      "heroes": 500,
+      "errors": []
+    }
+  },
+  "targets": {
+    "fpsAt20": {
+      "fps": 60,
+      "p95FrameMs": 16.7
+    },
+    "eventLagP95Ms": 150
+  }
+}

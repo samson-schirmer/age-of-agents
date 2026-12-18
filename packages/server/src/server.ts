@@ -1,6 +1,6 @@
 import Fastify from 'fastify';
 import { WebSocketServer, WebSocket } from 'ws';
-import { WS_PATH, type GameEvent, validateQuestionAnswer } from '@agent-citadel/shared';
+import { WS_PATH, type GameEvent, type PendingQuestion, validateQuestionAnswer } from '@agent-citadel/shared';
 import { World } from './world.js';
 import { registerMappingRoutes } from './mapping-routes.js';
 import { registerModelRoutes } from './model-routes.js';
@@ -16,6 +16,9 @@ import { registerSessionRoutes } from './session-routes.js';
 import { registerFsRoutes } from './fs-routes.js';
 import { loadOrCreateToken } from './security/token.js';
 import { registerSecurityGuard, verifyWsClient } from './security/guard.js';
+import { SimRunner, createFaultDelivery } from './simulator/runner.js';
+import { WorldProjector } from './simulator/project.js';
+import type { SimConfig } from './simulator/types.js';
 
 export interface StartServerOptions {
   /** HTTP port. Pass 0 so the system picks a free one (useful in tests). */
@@ -29,6 +32,8 @@ export interface StartServerOptions {
   policyPath?: string;
   /** Override session-token file path (tests). Defaults to ~/.age-of-agents/session-token. */
   tokenPath?: string;
+  /** Demo simulator overrides; defaults are seed 1, 20 agents, standard scenario. */
+  sim?: Partial<SimConfig>;
 }
 
 export interface RunningServer {
@@ -62,10 +67,25 @@ export async function startServer(opts: StartServerOptions): Promise<RunningServ
   let dockerPoller: DockerPoller | undefined;
   let arsenalPoller: ArsenalPoller | undefined;
   let liveSessions: LiveSessionRegistry | undefined;
+  let runner: SimRunner | undefined;
+  let projector: WorldProjector | undefined;
 
-  app.get('/health', async () => ({ ok: true, demo: opts.demo }));
+  app.get('/health', async () => ({
+    ok: true,
+    demo: opts.demo,
+    ...(runner ? { simulation: runner.status() } : {}),
+  }));
 
   if (opts.demo) {
+    projector = new WorldProjector(world, Date.now());
+    const simRunner = new SimRunner(world, projector, {
+      seed: 1,
+      agents: 20,
+      scenario: 'standard',
+      ...opts.sim,
+    });
+    runner = simRunner;
+    app.get('/sim/status', async () => simRunner.status());
     // No-op routes so installed hooks do not emit 404s in demo mode.
     app.post('/hooks', async () => ({ ok: true }));
     app.get('/hooks/status', async () => ({ installed: false, demo: true }));
@@ -193,29 +213,57 @@ export async function startServer(opts: StartServerOptions): Promise<RunningServ
     }
   };
 
+  const snapshotEvent = (): GameEvent => ({
+    type: 'snapshot',
+    ...world.snapshot(),
+    ...(runner ? runner.snapshotMeta() : {}),
+  });
+  const openQuestions = (): PendingQuestion[] => [
+    ...pendingRegistry.open(),
+    ...(projector?.openQuestions() ?? []),
+  ];
   wss.on('connection', (socket) => {
-    send(socket, { type: 'snapshot', ...world.snapshot() });
-    for (const q of pendingRegistry.open()) send(socket, { type: 'pending-question', question: q });
+    send(socket, snapshotEvent());
+    for (const q of openQuestions()) send(socket, { type: 'pending-question', question: q });
     socket.on('message', (data) => {
       try {
         const msg = JSON.parse(String(data)) as { type?: string; payload?: unknown };
-        if (msg.type === 'answer') {
+        if (msg.type === 'resync') {
+          send(socket, snapshotEvent());
+          for (const q of openQuestions()) send(socket, { type: 'pending-question', question: q });
+        } else if (msg.type === 'answer') {
           const res = validateQuestionAnswer(msg.payload);
-          if (res.ok) pendingRegistry.resolve(res.answer);
+          if (!res.ok) return;
+          if (pendingRegistry.resolve(res.answer)) return;
+          const decision = res.answer.decision;
+          const allow =
+            decision.type === 'allow' ||
+            decision.type === 'approve-plan' ||
+            decision.type === 'select' ||
+            decision.type === 'text';
+          projector?.resolveApproval(res.answer.id, allow ? 'allow' : 'deny');
         }
       } catch {
         /* ignore malformed client messages */
       }
     });
   });
-  const offEvent = world.onEvent((event) => {
+  const broadcast = (event: GameEvent): void => {
     for (const socket of wss.clients) send(socket, event);
-  });
+  };
+  const channel = runner
+    ? createFaultDelivery(runner.config.faults, broadcast)
+    : { send: broadcast, dispose: () => {} };
+  const offEvent = world.onEvent((event) => channel.send(event));
+  const disconnectTimers = runner
+    ? runner.config.faults.disconnectAtMs.map((ms) =>
+        setTimeout(() => {
+          for (const socket of wss.clients) socket.close();
+        }, ms),
+      )
+    : [];
 
-  if (opts.demo) {
-    const { startDemo } = await import('./demo/scenario.js');
-    startDemo(world);
-  }
+  if (runner) runner.start();
 
   const url = `http://${host === '0.0.0.0' ? 'localhost' : host}:${actualPort}`;
   return {
@@ -224,6 +272,9 @@ export async function startServer(opts: StartServerOptions): Promise<RunningServ
     token,
     close: async () => {
       offEvent();
+      for (const timer of disconnectTimers) clearTimeout(timer);
+      channel.dispose();
+      runner?.stop();
       await liveSessions?.stopAll();
       await opencodePoller?.stop();
       dockerPoller?.stop();

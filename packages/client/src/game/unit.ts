@@ -42,7 +42,10 @@ export class Unit {
   private overlay = new Text({ text: '', style: labelStyle });
   private bubble = new Text({ text: '', style: { ...labelStyle, fontSize: 10 } });
   private nameTag: Text;
-  private elapsed = Math.random() * 10;
+  private elapsed =
+    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('eval') === 'frozen'
+      ? 0
+      : Math.random() * 10;
   private state: HeroStateKind = 'idle';
   private bubbleUntil = 0; // elapsed time until the fresh bubble is shown
   private bubbleForced = false; // selected unit -> bubble always visible

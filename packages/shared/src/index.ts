@@ -1,8 +1,10 @@
 import type { ProjectArsenal, WieldedArsenal } from './arsenal.js';
 import type { PendingQuestion } from './pending.js';
+import type { SimEventMeta } from './sim.js';
 export * from './arsenal.js';
 export * from './providers.js';
 export * from './pending.js';
+export * from './sim.js';
 
 /** Agent Citadel WebSocket protocol: shared server/client types. */
 
@@ -106,7 +108,7 @@ export interface TranscriptLine {
   ts: string;
 }
 
-export type GameEvent =
+type BaseGameEvent =
   | ({ type: 'snapshot' } & WorldSnapshot)
   | { type: 'hero-spawned'; hero: HeroSnapshot }
   | { type: 'hero-updated'; hero: HeroSnapshot }
@@ -121,6 +123,9 @@ export type GameEvent =
   | { type: 'pending-question'; question: PendingQuestion }
   | { type: 'pending-question-resolved'; id: string }
   | { type: 'sdk-session-started'; sessionId: string };
+
+/** Simulator metadata rides beside the event payload so consumers can order, dedupe and time events. */
+export type GameEvent = BaseGameEvent & { sim?: SimEventMeta };
 
 export const SERVER_PORT = 8123;
 export const WS_PATH = '/ws';

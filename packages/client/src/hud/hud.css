@@ -629,3 +629,20 @@ button.ghost {
   color: #fac775;
   border-bottom-color: #fac775;
 }
+
+/* Demo simulator label: centered above the realm, clear of toolbar and resources. */
+.sim-banner {
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 12px;
+  max-width: 46vw;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #ffe08a;
+  border-color: #7a6420;
+  box-shadow: inset 0 0 0 1px #6b5a20, 0 0 0 2px #15140f;
+  pointer-events: none;
+  z-index: 20;
+}

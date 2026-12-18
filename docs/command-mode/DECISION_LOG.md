@@ -73,3 +73,35 @@ Upstream `README.md`, `LICENSE` and `assets-manifest.json` are preserved untouch
 
 PixiJS and both existing themes stay in place. No production engine migration, paid creative credits or
 final art direction happens before the Phase 0C evaluation and explicit product-owner approval.
+
+
+## D-11 — Deterministic logical-time simulator and delivery faults (2026-12-17)
+
+The simulator generates a seeded logical-time trace server-side and seals it with a schema version and
+SHA-256 digest; wall clock only paces when events are released. Delivery faults (duplicates, reordering,
+delays, bursts, ambiguous acks, disconnects) are layered separately over the workload trace and merged into
+coverage, so the same 15-case workload matrix is exercised with or without transport faults. The demo
+replaces its wall-clock scenario with `SimRunner` (default seed 1, 20 agents, `standard`) and exposes
+`/sim/status` plus a `simulation` block on `/health`; observation mode is unchanged except for the optional
+`sim` metadata field on events.
+
+## D-12 — E2E/visual baselines with installed Chrome and frozen eval mode (2026-12-17)
+
+Playwright uses the installed Google Chrome channel (no browser download) at 1440×900, device scale 1.
+Visual baselines live in `docs/command-mode/baselines/screenshots/` and are captured against
+`--scenario visual --pause-at 4000` after the server has paused, with `?eval=frozen` stopping the ticker
+and unit animation time. Opening pages only after the pause makes every capture begin from one snapshot
+and removes timing-dependent notification toasts. Reconnect E2E stops and restarts the server on the same
+port keeping the session-token file, because headless Chrome's offline emulation did not close an idle
+WebSocket.
+
+## D-13 — Benchmark baseline and regression-gate tolerances (2026-12-17)
+
+`eval/benchmark.mjs` measures FPS/frame time (rAF), memory (JS heap + process-tree RSS), event lag
+(server `emittedAt` to next frame), throughput, backlog, CPU and GPU at 20/100/500 agents on this Mac mini
+(Apple M4, 16 GB) with seed 7. Regression gates are ratio-based against the recorded baseline
+(`docs/command-mode/baselines/benchmark-baseline.json`) with tolerances in `eval/perf-gates.json`
+(FPS ≥0.75×, p95 frame ≤1.35×, memory ≤1.3×, render lag p95 ≤2.0×, backlog ≤max(5, 1.5× baseline)).
+Absolute targets (60 FPS / 16.7 ms p95 at 20 agents, 150 ms event-lag p95) are printed separately because
+the headless baseline misses them (12.6 FPS, 116.7 ms at 20; 1371 ms lag p95 at 500 with 4171 backlog).
+Real-display 60 FPS measurement and hot-path optimization remain open.

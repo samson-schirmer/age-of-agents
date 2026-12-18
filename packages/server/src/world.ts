@@ -4,6 +4,7 @@ import type {
   MissionSnapshot,
   PeonSnapshot,
   ProjectArsenal,
+  SimEventMeta,
   TranscriptLine,
   WorldSnapshot,
 } from '@agent-citadel/shared';
@@ -24,6 +25,12 @@ export class World {
   private arsenals = new Map<string, ProjectArsenal>();
   private listeners = new Set<Listener>();
   private nextTeamColor = 0;
+  private metaProvider?: () => SimEventMeta | undefined;
+
+  /** Demo simulator hook: stamps every emitted event with delivery metadata. */
+  setMetaProvider(provider: (() => SimEventMeta | undefined) | undefined): void {
+    this.metaProvider = provider;
+  }
 
   onEvent(listener: Listener): () => void {
     this.listeners.add(listener);
@@ -33,9 +40,11 @@ export class World {
   private emit(event: GameEvent): void {
     // A listener (for example WS broadcast on a broken socket) must not kill the
     // mutation or, through sweep/connection, the whole process. Isolate each one.
+    const meta = this.metaProvider?.();
+    const stamped = meta ? { ...event, sim: meta } : event;
     for (const listener of this.listeners) {
       try {
-        listener(event);
+        listener(stamped);
       } catch (err) {
         console.error('[world] listener error for event', event.type, err);
       }

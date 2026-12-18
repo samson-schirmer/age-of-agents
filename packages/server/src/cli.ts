@@ -2,7 +2,8 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { startServer } from './server.js';
-import { parseArgs, shouldOpenBrowser, parseSubcommand } from './cli-args.js';
+import { parseArgs, shouldOpenBrowser, parseSubcommand, simConfigFromCli } from './cli-args.js';
+import { SIM_AGENT_PRESETS, parseFaultSpec } from './simulator/types.js';
 import { startOllamaLoggerProxy } from './proxy/ollama-logger.js';
 import { startOpenAiLoggerProxy } from './proxy/openai-logger.js';
 
@@ -26,7 +27,13 @@ Usage:
 By default opens the browser on the game view after startup (skipped in CI / without a TTY).
 
 Options:
-  --demo           Demo mode (fake data), without watching ~/.claude/projects
+  --demo           Demo mode: seeded deterministic simulator, no live agents
+  --agents <n>     Simulated agents (presets: ${SIM_AGENT_PRESETS.join(', ')})
+  --seed <n>       Simulator seed
+  --scenario <s>   Simulator scenario: standard, bursts, visual
+  --faults <spec>  Fault injection, e.g. duplicateEvery=7,reorderEvery=11
+  --pause-at <ms>  Freeze the simulated timeline at this logical time
+  --loop-ms <ms>   Simulator loop length in milliseconds
   --port, -p <n>   HTTP port (default 8123)
   --open           Force opening the browser (even in CI / without a TTY)
   --no-open        Do not open the browser
@@ -110,7 +117,9 @@ async function main(): Promise<void> {
   let port = opts.port;
   for (let attempt = 0; attempt < 10; attempt++) {
     try {
-      const server = await startServer({ port, demo: opts.demo, webRoot });
+      const sim = simConfigFromCli(opts);
+      if (sim && opts.faultsSpec !== undefined) sim.faults = parseFaultSpec(opts.faultsSpec);
+      const server = await startServer({ port, demo: opts.demo, webRoot, sim });
       process.stdout.write(
         `\n  ▸ Age of Agents is running: ${server.url}\n    (Ctrl+C to stop)\n\n`,
       );

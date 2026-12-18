@@ -15,8 +15,12 @@ Node 22+ and npm are required. From a clean checkout:
 ```bash
 npm ci            # deterministic install (works with the resolved lockfile; see EVALUATION.md)
 npm run build     # client typecheck + Vite build, then esbuild server/CLI bundle into dist/
-npm test          # 55 server test files + 36 client test files (Vitest)
-npm run demo      # demo server on 127.0.0.1:8123 plus Vite client on http://localhost:5173
+npm test          # server + client Vitest suites (unit, property, contract, gate tests)
+npm run demo      # seeded simulator demo on 127.0.0.1:8123 plus Vite client on http://localhost:5173
+npm run test:e2e  # build, Playwright E2E and visual baseline comparison
+npm run bench     # fresh 20/100/500-agent benchmark result (node eval/benchmark.mjs)
+npm run bench:gate # benchmark compared against docs/command-mode/baselines/benchmark-baseline.json
+npm run sim:replay -- --help # deterministic trace/replay/coverage CLI
 ```
 
 Demo mode is synthetic and takes no credentials. `npm run dev` watches real local transcripts instead.
@@ -32,7 +36,9 @@ and passes. Recorded as a baseline defect in `docs/command-mode/EVALUATION.md`.
 
 - `packages/shared` — WebSocket protocol types (`GameEvent`, snapshots) and port constants.
 - `packages/server` — Fastify + `ws` + opt-in SQLite server: transcript watchers, state machine, hooks,
-  demo generator, optional beta Claude Agent SDK launch path.
+  deterministic simulator (`src/simulator/`), optional beta Claude Agent SDK launch path.
+- `eval/`, `e2e/`, `playwright.config.ts` — benchmark runner and regression gate, Playwright E2E and
+  visual regression suites; baselines live in `docs/command-mode/baselines/`.
 - `packages/client` — Vite 6 + React 19 + PixiJS 8 + zustand client: realm, HUD, side panel, minimap,
   theme switch (fantasy and sci-fi), all i18n (English, Polish, Italian).
 - `packages/client/public/assets` — 126 bundled PixelLab-generated asset files (1.7 MB), released under
