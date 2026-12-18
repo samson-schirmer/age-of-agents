@@ -1,8 +1,6 @@
 import {
   COMMAND_SCHEMA_VERSION,
   MAX_SUMMARY_LENGTH,
-  asRunId,
-  asTaskId,
   canRetryTask,
   canTransitionTask,
   createObservationProviderDescriptors,
@@ -22,12 +20,10 @@ import {
   type CommandKind,
   type CommandReceipt,
   type CommandReceiptEvent,
-  type CommandRejectionCode,
   type CommandStateSnapshot,
+  type CommandRejectionCode,
   type ExecutionMode,
   type ProviderDescriptor,
-  type ResyncDeltaEvent,
-  type ResyncSnapshotEvent,
   type RunId,
   type TaskId,
   type TaskSnapshot,
@@ -36,97 +32,33 @@ import {
   type TaskTransitionRecord,
   type WorldId,
 } from '@agent-citadel/shared';
-import { AgentRegistry, ProviderRegistry, type ProviderAdapter, type RegisterAgentInput, type RunCallbacks } from './registry.js';
-import { CompositeTelemetrySink, MemoryTelemetrySink, type CommandTelemetryEvent, type TelemetrySink } from './telemetry.js';
+import { AgentRegistry, ProviderRegistry, type RegisterAgentInput, type RunCallbacks } from './registry.js';
+import { CompositeTelemetrySink, MemoryTelemetrySink, type CommandTelemetryEvent } from './telemetry.js';
 import {
   InMemoryCommandPersistence,
   type CommandPersistence,
   type PersistedCommand,
 } from './persistence.js';
+import {
+  TaskRunIdAllocator,
+  cloneReceipt,
+  cloneTask,
+  cloneTransition,
+  commandFingerprint,
+  positiveInt,
+  type ActiveRun,
+  type CommandAuthorization,
+  type CommandGatewayOptions,
+  type CommandHandleResult,
+  type StoredCommand,
+} from './gateway-helpers.js';
+import { buildResyncResponse, createCommandState } from './gateway-view.js';
 
-export interface CommandAuthorization {
-  authorized: boolean;
-  actorId?: string;
-  /** Optional per-command allowlist; when omitted an authorized caller may use every kind. */
-  permissions?: readonly CommandKind[];
-}
-
-export interface CommandGatewayOptions {
-  worldId: WorldId;
-  /** Maximum number of waiting tasks before new executable commands are rejected with queue-full. */
-  maxQueueSize?: number;
-  maxConcurrency?: number;
-  adapters?: ProviderAdapter[];
-  providers?: ProviderDescriptor[];
-  agents?: AgentRegistry;
-  telemetry?: TelemetrySink | TelemetrySink[];
-  persistence?: CommandPersistence;
-  now?: () => number;
-  /** Number of recent committed delta events retained for reconnect deltas. */
-  deltaHistoryLimit?: number;
-}
-
-export interface CommandHandleResult {
-  /** False only when the envelope failed runtime validation; business rejections are receipts. */
-  ok: boolean;
-  errors?: string[];
-  receipt?: CommandReceipt;
-  events: CommandEventV1[];
-}
-
-interface StoredCommand {
-  commandKind: CommandKind;
-  fingerprint: string;
-  receipt: CommandReceipt;
-}
-
-interface ActiveRun {
-  taskId: TaskId;
-  runId: RunId;
-}
-
-function cloneTransition(transition: TaskTransitionRecord): TaskTransitionRecord {
-  return { ...transition };
-}
-
-function cloneTask(task: TaskSnapshot): TaskSnapshot {
-  return { ...task, transitions: task.transitions.map(cloneTransition) };
-}
-
-function cloneReceipt(receipt: CommandReceipt): CommandReceipt {
-  return { ...receipt };
-}
-
-function cloneDeltaEvent(event: CommandDeltaEvent): CommandDeltaEvent {
-  if (event.kind === 'command-receipt') return { ...event, receipt: cloneReceipt(event.receipt) };
-  if (event.kind === 'agent-registered') return { ...event, agent: { ...event.agent } };
-  return { ...event, task: cloneTask(event.task), transition: cloneTransition(event.transition) };
-}
-
-function commandFingerprint(command: CommandBodyV1): string {
-  switch (command.kind) {
-    case 'assign-task':
-      return JSON.stringify({ kind: command.kind, agentId: command.agentId, prompt: command.instruction.prompt });
-    case 'cancel-task':
-      return JSON.stringify({
-        kind: command.kind,
-        taskId: command.taskId,
-        runId: command.runId ?? null,
-        reason: command.reason ?? null,
-      });
-    case 'retry-task':
-      return JSON.stringify({ kind: command.kind, taskId: command.taskId, reason: command.reason ?? null });
-  }
-}
-
-function positiveInt(value: number | undefined, fallback: number, name: string): number {
-  if (value === undefined) return fallback;
-  if (!Number.isInteger(value) || value < 1) throw new Error(`${name} must be a positive integer`);
-  return value;
-}
-
-const TASK_ID_RE = /^task-(\d+)$/;
-const RUN_ID_RE = /^run-(\d+)$/;
+export type {
+  CommandAuthorization,
+  CommandGatewayOptions,
+  CommandHandleResult,
+} from './gateway-helpers.js';
 
 /**
  * Server-authoritative command gateway. It validates every inbound envelope,
@@ -157,8 +89,7 @@ export class CommandGateway {
   private deltaHistory: CommandDeltaEvent[] = [];
   private readonly listeners = new Set<(event: CommandDeltaEvent) => void>();
   private capture: CommandEventV1[] | undefined;
-  private taskCounter = 0;
-  private runCounter = 0;
+  private readonly ids = new TaskRunIdAllocator();
   private draining = false;
   private disposed = false;
 
@@ -228,15 +159,14 @@ export class CommandGateway {
         fingerprint: command.fingerprint,
         receipt: cloneReceipt(command.receipt),
       });
-      if (command.receipt.runId) this.rememberRunId(command.receipt.runId);
+      if (command.receipt.runId) this.ids.rememberRunId(command.receipt.runId);
     }
 
     for (const task of loaded.tasks) {
       if (!isTaskId(task.taskId) || !isRunId(task.runId)) continue;
       this.tasks.set(task.taskId, cloneTask(task));
-      const taskMatch = TASK_ID_RE.exec(task.taskId);
-      if (taskMatch) this.taskCounter = Math.max(this.taskCounter, Number(taskMatch[1]));
-      this.rememberRunId(task.runId);
+      this.ids.observeTask(task.taskId);
+      this.ids.rememberRunId(task.runId);
     }
 
     // A run interrupted by restart has an ambiguous outcome: reconcile it to a
@@ -254,31 +184,6 @@ export class CommandGateway {
         });
       }
     }
-  }
-
-  private rememberRunId(runId: RunId): void {
-    this.usedRunIds.add(runId);
-    const match = RUN_ID_RE.exec(runId);
-    if (match) this.runCounter = Math.max(this.runCounter, Number(match[1]));
-  }
-
-  private nextTaskId(): TaskId {
-    let candidate: TaskId;
-    do {
-      this.taskCounter += 1;
-      candidate = asTaskId(`task-${String(this.taskCounter).padStart(6, '0')}`);
-    } while (this.tasks.has(candidate));
-    return candidate;
-  }
-
-  private nextRunId(): RunId {
-    let candidate: RunId;
-    do {
-      this.runCounter += 1;
-      candidate = asRunId(`run-${String(this.runCounter).padStart(6, '0')}`);
-    } while (this.usedRunIds.has(candidate));
-    this.usedRunIds.add(candidate);
-    return candidate;
   }
 
   /* ---------------------------------------------------------------- */
@@ -720,8 +625,8 @@ export class CommandGateway {
         { agentId: agent.agentId, providerId: descriptor.providerId, execution: descriptor.execution },
       );
     }
-    const taskId = this.nextTaskId();
-    const runId = this.nextRunId();
+    const taskId = this.ids.nextTaskId((id) => this.tasks.has(id));
+    const runId = this.ids.nextRunId(this.usedRunIds);
     const accepted = this.receipt(env, true, false, 'accepted', {
       taskId,
       runId,
@@ -910,7 +815,7 @@ export class CommandGateway {
         common,
       );
     }
-    const runId = this.nextRunId();
+    const runId = this.ids.nextRunId(this.usedRunIds);
     const attempt = task.attempt + 1;
     const accepted = this.receipt(env, true, false, 'accepted', { ...common, runId });
     this.commitReceipt(accepted, fingerprint, env.command.kind);
@@ -1039,16 +944,12 @@ export class CommandGateway {
   /* ---------------------------------------------------------------- */
 
   state(): CommandStateSnapshot {
-    const tasks = [...this.tasks.values()]
-      .sort((a, b) => a.createdAt - b.createdAt || a.taskId.localeCompare(b.taskId))
-      .map(cloneTask);
-    return {
-      v: COMMAND_SCHEMA_VERSION,
+    return createCommandState({
       worldId: this.worldId,
       revision: this.revision,
       seq: this.seq,
-      tasks,
-      agents: this.agents.list().map((agent) => ({ ...agent })),
+      tasks: this.tasks.values(),
+      agents: this.agents.list(),
       providers: this.providers.list(),
       queue: {
         queued: this.queue.length,
@@ -1056,7 +957,7 @@ export class CommandGateway {
         maxQueueSize: this.maxQueueSize,
         maxConcurrency: this.maxConcurrency,
       },
-    };
+    });
   }
 
   /**
@@ -1064,60 +965,18 @@ export class CommandGateway {
    * every retained event after `sinceRevision` when history is continuous.
    */
   resync(sinceRevision?: number, reason: 'connect' | 'request' = 'request'): CommandEventV1 {
-    const at = this.now();
-    if (sinceRevision !== undefined) {
-      const oldest = this.deltaHistory[0]?.revision;
-      const validSince = Number.isInteger(sinceRevision) && sinceRevision >= 0;
-      const continuous =
-        validSince &&
-        sinceRevision <= this.revision &&
-        (oldest === undefined ? sinceRevision === this.revision : sinceRevision >= oldest - 1);
-      if (continuous) {
-        const missed = this.deltaHistory
-          .filter((event) => event.revision > sinceRevision)
-          .map(cloneDeltaEvent);
-        const event: ResyncDeltaEvent = {
-          v: COMMAND_SCHEMA_VERSION,
-          kind: 'resync-delta',
-          seq: this.seq,
-          revision: this.revision,
-          at,
-          worldId: this.worldId,
-          fromRevision: sinceRevision,
-          events: missed,
-        };
-        this.emitTelemetry({
-          name: 'resync.served',
-          at,
-          mode: 'delta',
-          fromRevision: sinceRevision,
-          toRevision: this.revision,
-          eventCount: missed.length,
-          reason: 'continuous-history',
-        });
-        return event;
-      }
-    }
-    const snapshot: ResyncSnapshotEvent = {
-      v: COMMAND_SCHEMA_VERSION,
-      kind: 'resync-snapshot',
-      seq: this.seq,
-      revision: this.revision,
-      at,
+    const result = buildResyncResponse({
       worldId: this.worldId,
-      reason: sinceRevision !== undefined ? 'history-gap' : reason,
-      state: this.state(),
-    };
-    this.emitTelemetry({
-      name: 'resync.served',
-      at,
-      mode: 'snapshot',
-      ...(sinceRevision !== undefined ? { fromRevision: sinceRevision } : {}),
-      toRevision: this.revision,
-      eventCount: 0,
-      reason: snapshot.reason,
+      revision: this.revision,
+      seq: this.seq,
+      at: this.now(),
+      deltaHistory: this.deltaHistory,
+      state: () => this.state(),
+      ...(sinceRevision !== undefined ? { sinceRevision } : {}),
+      reason,
     });
-    return snapshot;
+    this.emitTelemetry(result.telemetry);
+    return result.event;
   }
 
   dispose(): void {
