@@ -294,9 +294,9 @@ watchers, pending-question/permission flows, loopback-only binding and session-t
 
 ### Tests and evidence
 
-- `npm test`: exit 0; server 65 files / 417 tests, client 42 files / 265 tests (107 files / 682 tests).
+- `npm test`: exit 0; server 65 files / 417 tests, client 42 files / 267 tests (107 files / 684 tests).
   New test files: `packages/client/tests/{selection,control-groups,command-store,command-capabilities,selection-controller}.test.ts`
-  (32 tests) and `packages/server/test/{command-cli-args,command-resync-world}.test.ts` (4 tests);
+  (34 tests) and `packages/server/test/{command-cli-args,command-resync-world}.test.ts` (4 tests);
   `command-contracts.test.ts` extends resync-request validation for the optional `worldId`.
 - Repeated rounds at the initial proof head (18733a7): edited/new unit tests ran 10 rounds in a row
   with no retries (client 4 files / 30 tests as they stood then; server 3 files / 11 tests; 10/10

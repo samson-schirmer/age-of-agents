@@ -26,8 +26,8 @@ Last updated: 2026-12-18 (Phase 2 playable demo RTS interactions complete locall
 
 ## Verified Phase 2 facts
 
-- `npm test`: exit 0, server 65 files / 417 tests; client 42 files / 265 tests (107 files / 682 tests).
-  New coverage: `selection.test.ts` (10), `control-groups.test.ts` (7), `command-capabilities.test.ts` (4),
+- `npm test`: exit 0, server 65 files / 417 tests; client 42 files / 267 tests (107 files / 684 tests).
+  New coverage: `selection.test.ts` (10), `control-groups.test.ts` (9), `command-capabilities.test.ts` (4),
   `command-store.test.ts` (10), `selection-controller.test.ts` (1), `command-cli-args.test.ts` (3), `command-resync-world.test.ts` (1); plus
   `command-contracts.test.ts` resync `worldId` validation assertions.
 - Edited/new unit tests repeated 10 of 10 rounds at the initial proof head (18733a7) and again
