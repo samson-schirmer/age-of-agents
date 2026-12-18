@@ -8,6 +8,7 @@ export function Portraits() {
   const heroes = useWorld((s) => s.heroes);
   const selected = useWorld((s) => s.selectedSessionId);
   const select = useWorld((s) => s.select);
+  const toggleSelect = useWorld((s) => s.toggleSelect);
   const t = useUi();
 
   const list = Object.values(heroes).sort((a, b) => a.startedAt.localeCompare(b.startedAt));
@@ -28,7 +29,11 @@ export function Portraits() {
               boxShadow: isSel ? `0 0 0 2px ${cssColor}, 0 6px 16px ${cssColor}66` : undefined,
             }}
             title={hero.title}
-            onClick={() => {
+            onClick={(event) => {
+              if (event.shiftKey) {
+                toggleSelect(hero.sessionId);
+                return;
+              }
               select(hero.sessionId);
               getGameView()?.centerOnUnit(hero.sessionId);
             }}

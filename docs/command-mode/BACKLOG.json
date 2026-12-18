@@ -120,7 +120,7 @@
       "title": "Playable RTS interactions (MVP-01 through MVP-08)",
       "phase": "2",
       "kind": "implement",
-      "status": "planned",
+      "status": "done",
       "dependencies": [
         "1"
       ],
@@ -131,7 +131,17 @@
         "Cancel/failure/retry/reconnect and duplicate-command protection; visible simulated label",
         "Original monitoring and both themes preserved; E2E, visual and 20/100/500 performance evidence"
       ],
-      "evidence": []
+      "evidence": [
+        "docs/command-mode/EVALUATION.md",
+        "docs/command-mode/PROJECT_STATE.md",
+        "e2e/rts-selection.spec.ts",
+        "e2e/rts-command.spec.ts",
+        "packages/client/tests/selection.test.ts",
+        "packages/client/tests/control-groups.test.ts",
+        "packages/client/tests/command-store.test.ts",
+        "packages/client/tests/command-capabilities.test.ts",
+        "docs/command-mode/baselines/screenshots/"
+      ]
     },
     {
       "id": "3",
@@ -205,7 +215,7 @@
       "id": "MVP-01",
       "title": "Click, shift-click and drag-box selection across zoom/camera offsets",
       "phase": "2",
-      "status": "planned",
+      "status": "done",
       "dependencies": [
         "1"
       ]
@@ -214,7 +224,7 @@
       "id": "MVP-02",
       "title": "Selection indicators and summaries without altering execution state",
       "phase": "2",
-      "status": "planned",
+      "status": "done",
       "dependencies": [
         "1"
       ]
@@ -223,7 +233,7 @@
       "id": "MVP-03",
       "title": "Ctrl+1-9 control groups with text-input and browser-shortcut guards",
       "phase": "2",
-      "status": "planned",
+      "status": "done",
       "dependencies": [
         "1"
       ]
@@ -232,7 +242,7 @@
       "id": "MVP-04",
       "title": "Contextual command panel distinguishing observed, managed, demo-only and unsupported",
       "phase": "2",
-      "status": "planned",
+      "status": "done",
       "dependencies": [
         "1"
       ]
@@ -241,7 +251,7 @@
       "id": "MVP-05",
       "title": "Assign instruction to demo units with visible execution states and simulated label",
       "phase": "2",
-      "status": "planned",
+      "status": "done",
       "dependencies": [
         "1"
       ]
@@ -250,7 +260,7 @@
       "id": "MVP-06",
       "title": "Demo cancel/failure/retry/reconnect and duplicate-command protection",
       "phase": "2",
-      "status": "planned",
+      "status": "done",
       "dependencies": [
         "1"
       ]
@@ -259,7 +269,7 @@
       "id": "MVP-07",
       "title": "Original monitoring and themes functional with no visual degradation",
       "phase": "2",
-      "status": "planned",
+      "status": "done",
       "dependencies": [
         "1"
       ]
@@ -268,7 +278,7 @@
       "id": "MVP-08",
       "title": "Reproducible tests, build and benchmarks at 20/100/500 agents with disclosed limitations",
       "phase": "2",
-      "status": "planned",
+      "status": "done",
       "dependencies": [
         "1"
       ]

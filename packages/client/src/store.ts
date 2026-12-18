@@ -22,6 +22,10 @@ interface WorldStore {
   /** Ephemeral notifications (stack in the top-left corner). */
   notifications: Notification[];
   selectedSessionId?: string;
+  /** All selected hero session ids (primary = selectedSessionId). */
+  selectedSessionIds: string[];
+  /** Control groups 1-9: ordered hero session ids assigned with Ctrl+digit. */
+  controlGroups: Record<number, string[]>;
   selectedBuildingId?: string;
   /** Whether the camera should follow the selected hero (opt-in per agent; resets on selection change). */
   autofollow: boolean;
@@ -44,6 +48,11 @@ interface WorldStore {
   setConnected(connected: boolean): void;
   setSimulation(simulation?: SimulationInfo): void;
   select(sessionId?: string): void;
+  toggleSelect(sessionId: string): void;
+  setSelection(ids: string[], primary?: string): void;
+  clearSelection(): void;
+  assignControlGroup(group: number, ids?: string[]): void;
+  recallControlGroup(group: number): void;
   selectBuilding(buildingId?: string): void;
   setAutofollow(on: boolean): void;
   dismissNotification(id: string): void;
@@ -54,6 +63,30 @@ interface WorldStore {
 }
 
 const TRANSCRIPT_BUFFER = 200;
+const EMPTY_IDS: string[] = [];
+
+function dedupeExisting(ids: string[], heroes: Record<string, HeroSnapshot>): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const id of ids) {
+    if (seen.has(id) || !heroes[id]) continue;
+    seen.add(id);
+    out.push(id);
+  }
+  return out;
+}
+
+function pruneGroups(
+  groups: Record<number, string[]>,
+  heroes: Record<string, HeroSnapshot>,
+): Record<number, string[]> {
+  const next: Record<number, string[]> = {};
+  for (const [key, ids] of Object.entries(groups)) {
+    const live = dedupeExisting(ids, heroes);
+    if (live.length > 0) next[Number(key)] = live;
+  }
+  return next;
+}
 
 /** Inserts a notification with deduping (sessionId+reason within the per-kind window) and stack limit. */
 function addNotif(list: Notification[], n: Notification | null, now: number): Notification[] {
@@ -72,6 +105,8 @@ export const useWorld = create<WorldStore>((set) => ({
   missions: {},
   transcripts: {},
   notifications: [],
+  selectedSessionIds: [],
+  controlGroups: {},
   autofollow: false,
   arsenal: {},
   pending: {},
@@ -84,10 +119,70 @@ export const useWorld = create<WorldStore>((set) => ({
   select: (sessionId) =>
     set((s) => ({
       selectedSessionId: sessionId,
+      selectedSessionIds: sessionId ? [sessionId] : EMPTY_IDS,
       selectedBuildingId: undefined,
       autofollow: sessionId === s.selectedSessionId ? s.autofollow : false,
     })),
-  selectBuilding: (selectedBuildingId) => set({ selectedBuildingId, selectedSessionId: undefined, autofollow: false }),
+  toggleSelect: (sessionId) =>
+    set((s) => {
+      if (!s.heroes[sessionId]) return s;
+      const current = s.selectedSessionIds.filter((id) => s.heroes[id]);
+      if (current.includes(sessionId)) {
+        const next = current.filter((id) => id !== sessionId);
+        const primary = next[next.length - 1];
+        return {
+          selectedSessionIds: next.length > 0 ? next : EMPTY_IDS,
+          selectedSessionId: primary,
+          selectedBuildingId: undefined,
+          autofollow: primary === s.selectedSessionId ? s.autofollow : false,
+        };
+      }
+      return {
+        selectedSessionIds: [...current, sessionId],
+        selectedSessionId: sessionId,
+        selectedBuildingId: undefined,
+        autofollow: false,
+      };
+    }),
+  setSelection: (ids, primary) =>
+    set((s) => {
+      const next = dedupeExisting(ids, s.heroes);
+      const nextPrimary = primary && next.includes(primary) ? primary : next[0];
+      const sameSingle = next.length === 1 && next[0] === s.selectedSessionId;
+      return {
+        selectedSessionIds: next.length > 0 ? next : EMPTY_IDS,
+        selectedSessionId: nextPrimary,
+        selectedBuildingId: undefined,
+        autofollow: sameSingle ? s.autofollow : false,
+      };
+    }),
+  clearSelection: () =>
+    set({ selectedSessionIds: EMPTY_IDS, selectedSessionId: undefined, selectedBuildingId: undefined, autofollow: false }),
+  assignControlGroup: (group, ids) =>
+    set((s) => {
+      if (!Number.isInteger(group) || group < 1 || group > 9) return s;
+      const members = dedupeExisting(ids ?? s.selectedSessionIds, s.heroes);
+      if (members.length === 0) return s;
+      return { controlGroups: { ...s.controlGroups, [group]: members } };
+    }),
+  recallControlGroup: (group) =>
+    set((s) => {
+      const members = dedupeExisting(s.controlGroups[group] ?? [], s.heroes);
+      if (members.length === 0) return s;
+      return {
+        selectedSessionIds: members,
+        selectedSessionId: members[0],
+        selectedBuildingId: undefined,
+        autofollow: false,
+      };
+    }),
+  selectBuilding: (selectedBuildingId) =>
+    set({
+      selectedBuildingId,
+      selectedSessionId: undefined,
+      selectedSessionIds: EMPTY_IDS,
+      autofollow: false,
+    }),
   setAutofollow: (autofollow) => set({ autofollow }),
   dismissNotification: (id) =>
     set((state) => ({ notifications: state.notifications.filter((n) => n.id !== id) })),
@@ -98,9 +193,14 @@ export const useWorld = create<WorldStore>((set) => ({
     if (!gateSimEvent(event).apply) return;
     set((state) => {
       switch (event.type) {
-        case 'snapshot':
+        case 'snapshot': {
+          const heroes = Object.fromEntries(event.heroes.map((h) => [h.sessionId, h]));
+          const selected = dedupeExisting(state.selectedSessionIds, heroes);
+          const primary = state.selectedSessionId && selected.includes(state.selectedSessionId)
+            ? state.selectedSessionId
+            : selected[selected.length - 1];
           return {
-            heroes: Object.fromEntries(event.heroes.map((h) => [h.sessionId, h])),
+            heroes,
             peons: Object.fromEntries(event.peons.map((p) => [p.agentId, p])),
             missions: Object.fromEntries(event.missions.map((m) => [m.id, m])),
             transcripts: Object.fromEntries(
@@ -114,7 +214,12 @@ export const useWorld = create<WorldStore>((set) => ({
             arsenal: Object.fromEntries((event.arsenals ?? []).map((a) => [a.projectDir, a])),
             pending: {},
             openQuestionId: undefined,
+            selectedSessionIds: selected.length > 0 ? selected : EMPTY_IDS,
+            selectedSessionId: primary,
+            controlGroups: pruneGroups(state.controlGroups, heroes),
+            autofollow: primary === state.selectedSessionId ? state.autofollow : false,
           };
+        }
         case 'hero-spawned':
         case 'hero-updated': {
           const prev = state.heroes[event.hero.sessionId];
@@ -130,10 +235,28 @@ export const useWorld = create<WorldStore>((set) => ({
           const pending = Object.fromEntries(
             Object.entries(state.pending).filter(([, q]) => q.sessionId !== event.sessionId),
           );
-          if (state.selectedSessionId === event.sessionId) {
-            return { heroes, pending, selectedSessionId: undefined, autofollow: false };
+          const selected = state.selectedSessionIds.filter(
+            (id, index, arr) => id !== event.sessionId && arr.indexOf(id) === index,
+          );
+          const groups: Record<number, string[]> = {};
+          for (const [key, ids] of Object.entries(state.controlGroups)) {
+            const live = ids.filter((id) => id !== event.sessionId);
+            if (live.length > 0) groups[Number(key)] = live;
           }
-          return { heroes, pending };
+          const primaryRemoved = state.selectedSessionId === event.sessionId;
+          const primary = primaryRemoved
+            ? selected[selected.length - 1]
+            : state.selectedSessionId && selected.includes(state.selectedSessionId)
+              ? state.selectedSessionId
+              : selected[selected.length - 1];
+          return {
+            heroes,
+            pending,
+            selectedSessionIds: selected.length > 0 ? selected : EMPTY_IDS,
+            selectedSessionId: selected.length > 0 ? primary : undefined,
+            controlGroups: groups,
+            autofollow: primary === state.selectedSessionId ? state.autofollow : false,
+          };
         }
         case 'peon-spawned':
         case 'peon-updated':

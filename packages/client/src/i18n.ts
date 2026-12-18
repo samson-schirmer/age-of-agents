@@ -150,6 +150,46 @@ export interface UiStrings {
   pqRejectReason: string;
   pqOpenQuestion: string;
   pqClose: string;
+  // Selection, control groups and simulated command panel
+  selection: string;
+  selectionClear: string;
+  selectionClearHint: string;
+  selectionShortcuts: string;
+  commandPanel: string;
+  commandInstruction: string;
+  commandInstructionPlaceholder: string;
+  commandAssign: string;
+  commandCancel: string;
+  commandRetry: string;
+  commandRejected: string;
+  commandWaiting: string;
+  commandSimulated: string;
+  commandObserved: string;
+  commandManaged: string;
+  commandCapabilityManaged: string;
+  commandCapabilityDemo: string;
+  commandCapabilityObserved: string;
+  commandCapabilityUnsupported: string;
+  commandCapabilityUnknown: string;
+  commandHintManaged: string;
+  commandHintDemo: string;
+  commandHintObserved: string;
+  commandHintUnsupported: string;
+  commandPhasePending: string;
+  commandPhaseAcknowledged: string;
+  commandPhaseQueued: string;
+  commandPhaseRunning: string;
+  commandPhaseCompleted: string;
+  commandPhaseFailed: string;
+  commandPhaseCancelled: string;
+  commandPhaseRejected: string;
+  commandAttempt: string;
+  commandDuplicate: string;
+  commandNoTasks: string;
+  commandSkippedObserved: string;
+  commandSkippedUnsupported: string;
+  commandFailure: string;
+  commandSummary: string;
 }
 
 const EN: UiStrings = {
@@ -304,6 +344,45 @@ const EN: UiStrings = {
   pqRejectReason: 'Reason (optional)',
   pqOpenQuestion: 'agent has a question — open',
   pqClose: 'Close',
+  selection: 'Selected',
+  selectionClear: 'Clear selection',
+  selectionClearHint: 'Clear selection (Esc)',
+  selectionShortcuts: 'Ctrl+1–9 assigns a control group · 1–9 recalls · Esc clears',
+  commandPanel: 'Command panel',
+  commandInstruction: 'Instruction',
+  commandInstructionPlaceholder: 'Describe the task for the selected units…',
+  commandAssign: 'Assign task',
+  commandCancel: 'Cancel task',
+  commandRetry: 'Retry task',
+  commandRejected: 'Rejected',
+  commandWaiting: 'waiting for connection',
+  commandSimulated: 'Simulated execution',
+  commandObserved: 'Observed only',
+  commandManaged: 'Managed execution',
+  commandCapabilityManaged: 'Managed',
+  commandCapabilityDemo: 'Demo only',
+  commandCapabilityObserved: 'Observed',
+  commandCapabilityUnsupported: 'Unsupported',
+  commandCapabilityUnknown: 'Capability unknown',
+  commandHintManaged: 'App-managed real execution; controls follow provider capabilities.',
+  commandHintDemo: 'Simulated demo execution — no real agent or paid call.',
+  commandHintObserved: 'Observation only — active commands are unavailable.',
+  commandHintUnsupported: 'This provider does not support the action.',
+  commandPhasePending: 'pending',
+  commandPhaseAcknowledged: 'acknowledged',
+  commandPhaseQueued: 'queued',
+  commandPhaseRunning: 'running',
+  commandPhaseCompleted: 'completed',
+  commandPhaseFailed: 'failed',
+  commandPhaseCancelled: 'cancelled',
+  commandPhaseRejected: 'rejected',
+  commandAttempt: 'attempt',
+  commandDuplicate: 'Duplicate receipt · existing task reused',
+  commandNoTasks: 'No tasks yet for the selected units.',
+  commandSkippedObserved: 'Observed units cannot receive active commands.',
+  commandSkippedUnsupported: 'Some selected units do not support this action.',
+  commandFailure: 'Failure',
+  commandSummary: 'Result',
 };
 
 const PL: UiStrings = {
@@ -458,6 +537,45 @@ const PL: UiStrings = {
   pqRejectReason: 'Powód (opcjonalnie)',
   pqOpenQuestion: 'agent ma pytanie — otwórz',
   pqClose: 'Zamknij',
+  selection: 'Wybrane',
+  selectionClear: 'Wyczyść wybór',
+  selectionClearHint: 'Wyczyść wybór (Esc)',
+  selectionShortcuts: 'Ctrl+1–9 przypisuje grupę · 1–9 przywołuje · Esc czyści',
+  commandPanel: 'Panel poleceń',
+  commandInstruction: 'Polecenie',
+  commandInstructionPlaceholder: 'Opisz zadanie dla wybranych jednostek…',
+  commandAssign: 'Przydziel zadanie',
+  commandCancel: 'Anuluj zadanie',
+  commandRetry: 'Ponów zadanie',
+  commandRejected: 'Odrzucone',
+  commandWaiting: 'oczekiwanie na połączenie',
+  commandSimulated: 'Wykonanie symulowane',
+  commandObserved: 'Tylko obserwacja',
+  commandManaged: 'Wykonanie zarządzane',
+  commandCapabilityManaged: 'Zarządzane',
+  commandCapabilityDemo: 'Tylko demo',
+  commandCapabilityObserved: 'Obserwowane',
+  commandCapabilityUnsupported: 'Nieobsługiwane',
+  commandCapabilityUnknown: 'Nieznana możliwość',
+  commandHintManaged: 'Prawdziwe wykonanie zarządzane przez aplikację; kontrolki zależą od możliwości dostawcy.',
+  commandHintDemo: 'Symulowane wykonanie demo — bez prawdziwego agenta i bez płatnych wywołań.',
+  commandHintObserved: 'Tylko obserwacja — aktywne polecenia są niedostępne.',
+  commandHintUnsupported: 'Ten dostawca nie obsługuje tej akcji.',
+  commandPhasePending: 'oczekuje',
+  commandPhaseAcknowledged: 'potwierdzone',
+  commandPhaseQueued: 'w kolejce',
+  commandPhaseRunning: 'w toku',
+  commandPhaseCompleted: 'zakończone',
+  commandPhaseFailed: 'niepowodzenie',
+  commandPhaseCancelled: 'anulowane',
+  commandPhaseRejected: 'odrzucone',
+  commandAttempt: 'próba',
+  commandDuplicate: 'Duplikat potwierdzenia · wykorzystano istniejące zadanie',
+  commandNoTasks: 'Brak zadań dla wybranych jednostek.',
+  commandSkippedObserved: 'Obserwowanych jednostek nie można obdzielać aktywnymi poleceniami.',
+  commandSkippedUnsupported: 'Część wybranych jednostek nie obsługuje tej akcji.',
+  commandFailure: 'Błąd',
+  commandSummary: 'Wynik',
 };
 
 const IT: UiStrings = {
@@ -612,6 +730,45 @@ const IT: UiStrings = {
   pqRejectReason: 'Motivo (facoltativo)',
   pqOpenQuestion: "l'agente ha una domanda — apri",
   pqClose: 'Chiudi',
+  selection: 'Selezionati',
+  selectionClear: 'Deseleziona',
+  selectionClearHint: 'Deseleziona (Esc)',
+  selectionShortcuts: 'Ctrl+1–9 assegna un gruppo · 1–9 richiama · Esc deseleziona',
+  commandPanel: 'Pannello comandi',
+  commandInstruction: 'Istruzione',
+  commandInstructionPlaceholder: 'Descrivi il compito per le unità selezionate…',
+  commandAssign: 'Assegna compito',
+  commandCancel: 'Annulla compito',
+  commandRetry: 'Riprova compito',
+  commandRejected: 'Rifiutato',
+  commandWaiting: 'in attesa di connessione',
+  commandSimulated: 'Esecuzione simulata',
+  commandObserved: 'Solo osservazione',
+  commandManaged: 'Esecuzione gestita',
+  commandCapabilityManaged: 'Gestito',
+  commandCapabilityDemo: 'Solo demo',
+  commandCapabilityObserved: 'Osservato',
+  commandCapabilityUnsupported: 'Non supportato',
+  commandCapabilityUnknown: 'Capacità sconosciuta',
+  commandHintManaged: 'Esecuzione reale gestita dall’app; i controlli seguono le capacità del provider.',
+  commandHintDemo: 'Esecuzione demo simulata — nessun agente reale e nessuna chiamata a pagamento.',
+  commandHintObserved: 'Solo osservazione — i comandi attivi non sono disponibili.',
+  commandHintUnsupported: 'Questo provider non supporta l’azione.',
+  commandPhasePending: 'in attesa',
+  commandPhaseAcknowledged: 'confermato',
+  commandPhaseQueued: 'in coda',
+  commandPhaseRunning: 'in esecuzione',
+  commandPhaseCompleted: 'completato',
+  commandPhaseFailed: 'fallito',
+  commandPhaseCancelled: 'annullato',
+  commandPhaseRejected: 'rifiutato',
+  commandAttempt: 'tentativo',
+  commandDuplicate: 'Ricevuta duplicata · compito esistente riutilizzato',
+  commandNoTasks: 'Nessun compito per le unità selezionate.',
+  commandSkippedObserved: 'Le unità osservate non possono ricevere comandi attivi.',
+  commandSkippedUnsupported: 'Alcune unità selezionate non supportano questa azione.',
+  commandFailure: 'Errore',
+  commandSummary: 'Risultato',
 };
 
 const UI: Record<Lang, UiStrings> = { en: EN, pl: PL, it: IT };

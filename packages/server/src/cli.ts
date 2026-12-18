@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { startServer } from './server.js';
-import { parseArgs, shouldOpenBrowser, parseSubcommand, simConfigFromCli } from './cli-args.js';
+import { parseArgs, shouldOpenBrowser, parseSubcommand, simConfigFromCli, commandConfigFromCli } from './cli-args.js';
 import { SIM_AGENT_PRESETS, parseFaultSpec } from './simulator/types.js';
 import { startOllamaLoggerProxy } from './proxy/ollama-logger.js';
 import { startOpenAiLoggerProxy } from './proxy/openai-logger.js';
@@ -34,6 +34,8 @@ Options:
   --faults <spec>  Fault injection, e.g. duplicateEvery=7,reorderEvery=11
   --pause-at <ms>  Freeze the simulated timeline at this logical time
   --loop-ms <ms>   Simulator loop length in milliseconds
+  --command-ms <ms> Simulated demo command run duration in milliseconds
+  --fail-first-task Demo fault: fail the first attempt of every simulated task
   --port, -p <n>   HTTP port (default 8123)
   --open           Force opening the browser (even in CI / without a TTY)
   --no-open        Do not open the browser
@@ -119,7 +121,14 @@ async function main(): Promise<void> {
     try {
       const sim = simConfigFromCli(opts);
       if (sim && opts.faultsSpec !== undefined) sim.faults = parseFaultSpec(opts.faultsSpec);
-      const server = await startServer({ port, demo: opts.demo, webRoot, sim });
+      const command = commandConfigFromCli(opts);
+      const server = await startServer({
+        port,
+        demo: opts.demo,
+        webRoot,
+        sim,
+        ...(command ? { command } : {}),
+      });
       process.stdout.write(
         `\n  ▸ Age of Agents is running: ${server.url}\n    (Ctrl+C to stop)\n\n`,
       );

@@ -1,4 +1,4 @@
-import { SERVER_PORT } from '@agent-citadel/shared';
+import { SERVER_PORT, type RunId, type TaskSnapshot } from '@agent-citadel/shared';
 import { SIM_AGENT_PRESETS, SIM_SCENARIOS, type SimConfig, type SimScenario } from './simulator/types.js';
 
 /**
@@ -17,6 +17,10 @@ export interface CliOptions {
   /** Demo simulator flags; undefined means the simulator defaults apply. */
   sim?: Partial<SimConfig>;
   faultsSpec?: string;
+  /** Simulated demo command run duration in milliseconds. */
+  commandRunMs?: number;
+  /** Demo-only fault injection: fail the first attempt of every simulated task. */
+  failFirstTask?: boolean;
 }
 
 function parseIntArg(flag: string, value: string | undefined): number {
@@ -29,6 +33,12 @@ function parseIntArg(flag: string, value: string | undefined): number {
 function parseScenario(value: string | undefined): SimScenario {
   if (value && (SIM_SCENARIOS as readonly string[]).includes(value)) return value as SimScenario;
   throw new Error(`Invalid --scenario: ${value ?? '(missing)'} (choose ${SIM_SCENARIOS.join(', ')})`);
+}
+
+function parsePositiveIntArg(flag: string, value: string | undefined): number {
+  const n = parseIntArg(flag, value);
+  if (n <= 0) throw new Error(`Invalid ${flag}: ${value}`);
+  return n;
 }
 
 function parsePort(value: string | undefined): number {
@@ -64,6 +74,9 @@ export function parseArgs(argv: string[]): CliOptions {
     else if (arg.startsWith('--pause-at=')) opts.sim = { ...opts.sim, pauseAtMs: parseIntArg('--pause-at', arg.slice('--pause-at='.length)) };
     else if (arg === '--faults') opts.faultsSpec = argv[++i] ?? '';
     else if (arg.startsWith('--faults=')) opts.faultsSpec = arg.slice('--faults='.length);
+    else if (arg === '--command-ms') opts.commandRunMs = parsePositiveIntArg('--command-ms', argv[++i]);
+    else if (arg.startsWith('--command-ms=')) opts.commandRunMs = parsePositiveIntArg('--command-ms', arg.slice('--command-ms='.length));
+    else if (arg === '--fail-first-task') opts.failFirstTask = true;
     else throw new Error(`Unknown option: ${arg}`);
   }
   return opts;
@@ -101,4 +114,18 @@ export function parseSubcommand(argv: string[]): { command: Subcommand; rest: st
 export function simConfigFromCli(opts: CliOptions): Partial<SimConfig> | undefined {
   if (!opts.sim && opts.faultsSpec === undefined) return undefined;
   return { ...(opts.sim ?? {}) };
+}
+
+export interface CliCommandConfig {
+  runMs?: number | ((task: TaskSnapshot, runId: RunId) => number);
+  outcome?: (task: TaskSnapshot, runId: RunId) => 'success' | 'failure';
+}
+
+/** Demo command-core overrides assembled from CLI flags (undefined keeps server defaults). */
+export function commandConfigFromCli(opts: CliOptions): CliCommandConfig | undefined {
+  if (opts.commandRunMs === undefined && !opts.failFirstTask) return undefined;
+  const config: CliCommandConfig = {};
+  if (opts.commandRunMs !== undefined) config.runMs = opts.commandRunMs;
+  if (opts.failFirstTask) config.outcome = (task) => (task.attempt === 1 ? 'failure' : 'success');
+  return config;
 }

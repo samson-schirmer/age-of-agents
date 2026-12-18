@@ -7,6 +7,7 @@ import type { BuildingDef, BuildingId, ThemeDef } from '../theme/types';
 import { WaypointGraph } from './pathfind';
 import { buildBuilding, drawRoads, drawTerrain, TEAM_COLORS } from './placeholders';
 import { Unit } from './unit';
+import { SelectionController } from './selection-controller';
 import { getHeroSheet, getPeonSheet, loadThemeSprites } from './sprites';
 import { loadEmblems } from './emblems';
 import { sessionToArchetypeKey } from './archetype';
@@ -106,6 +107,7 @@ export class GameView {
   private elapsed = 0;
   private missionStatus = new Map<string, string>();
   private graph: WaypointGraph;
+  private selection?: SelectionController;
   private unsubscribe?: () => void;
   private unsubscribeMapping?: () => void;
   private ready = false; // app.init() resolved, app.destroy() may be called
@@ -172,7 +174,7 @@ export class GameView {
       screenWidth: host.clientWidth,
       screenHeight: host.clientHeight,
     });
-    this.viewport.drag().pinch().wheel().decelerate();
+    this.viewport.drag({ mouseButtons: 'middle-right' }).pinch().wheel().decelerate();
     this.viewport.clamp({ direction: 'all', underflow: 'center' });
     this.app.stage.addChild(this.viewport);
 
@@ -243,7 +245,10 @@ export class GameView {
       if (this.flipped) flipTextNodes(node);
       node.eventMode = 'static';
       node.cursor = 'pointer';
-      node.on('pointertap', () => useWorld.getState().selectBuilding(def.id));
+      node.on('pointertap', () => {
+        if (this.selection?.shouldSuppressClick()) return;
+        useWorld.getState().selectBuilding(def.id);
+      });
       this.unitLayer.addChild(node);
     }
 
@@ -271,13 +276,22 @@ export class GameView {
     worldLayer.addChild(this.unitLayer);
     worldLayer.addChild(this.fxLayer);
 
+    this.selection = new SelectionController({
+      canvas: this.app.canvas as HTMLCanvasElement,
+      host,
+      unitPoints: () => this.unitScreenPositions(),
+      hitRadius: () => Math.max(14, Math.min(48, this.theme.tile * 0.5 * this.cameraZoom())),
+    });
+
     this.app.ticker.add((ticker) => {
       const dt = ticker.deltaMS / 1000;
       this.elapsed += dt;
       const selected = useWorld.getState().selectedSessionId;
+      const selectedSet = new Set(useWorld.getState().selectedSessionIds);
       for (const [id, unit] of this.units) {
-        unit.setBubbleForced(id === selected);
-        unit.setSelected(id === selected);
+        const on = selectedSet.has(id);
+        unit.setBubbleForced(on);
+        unit.setSelected(on);
         unit.update(dt);
       }
       if (selected && useWorld.getState().autofollow) this.followSelected(selected);
@@ -330,18 +344,26 @@ export class GameView {
   renderFrozen(): void {
     if (!this.frozen || !this.ready || this.destroyed) return;
     const selected = useWorld.getState().selectedSessionId;
+    const selectedSet = new Set(useWorld.getState().selectedSessionIds);
     for (const [id, unit] of this.units) {
-      unit.setBubbleForced(id === selected);
-      unit.setSelected(id === selected);
+      const on = selectedSet.has(id);
+      unit.setBubbleForced(on);
+      unit.setSelected(on);
       unit.update(0);
     }
     this.app.render();
+  }
+
+  /** Unit ids whose selection ring is currently visible (eval diagnostics). */
+  selectionRingIds(): string[] {
+    return [...this.units.values()].filter((unit) => unit.isSelected()).map((unit) => unit.id);
   }
 
   destroy(): void {
     if (this.destroyed) return; // idempotentne
     this.destroyed = true;
     if (activeView === this) activeView = undefined;
+    this.selection?.destroy();
     this.unsubscribe?.();
     this.unsubscribeMapping?.();
     if (this.ready) this.app.destroy(true, { children: true }); // app.init() had to resolve first
@@ -501,8 +523,6 @@ export class GameView {
         unit.setScreenFlipped(this.flipped);
         unit.container.eventMode = 'static';
         unit.container.cursor = 'pointer';
-        const sessionId = hero.sessionId;
-        unit.container.on('pointertap', () => useWorld.getState().select(sessionId));
         this.units.set(hero.sessionId, unit);
         this.unitLayer.addChild(unit.container);
         // Remember the social home separately from the last work building.
@@ -537,8 +557,6 @@ export class GameView {
         unit.setScreenFlipped(this.flipped);
         unit.container.eventMode = 'static';
         unit.container.cursor = 'pointer';
-        const parentId = peon.parentSessionId;
-        unit.container.on('pointertap', () => useWorld.getState().select(parentId));
         this.units.set(peon.agentId, unit);
         this.unitLayer.addChild(unit.container);
         if (this.flipped) flipTextNodes(unit.container);

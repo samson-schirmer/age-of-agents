@@ -2,6 +2,7 @@ import { WS_PATH, type GameEvent, type QuestionAnswer } from '@agent-citadel/sha
 import { useWorld } from './store';
 import { getToken } from './api';
 import { noteSocketOpen, setResyncRequester } from './sim-metrics';
+import { handleCommandSocketMessage, handleSocketClose, handleSocketOpen } from './command/command-client';
 
 let current: WebSocket | undefined;
 
@@ -25,13 +26,21 @@ export function connectWorld(): void {
       retryMs = 1000;
       useWorld.getState().setConnected(true);
       noteSocketOpen();
+      handleSocketOpen((message) => {
+        if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+      });
     };
     socket.onmessage = (msg) => {
-      const event = JSON.parse(msg.data as string) as GameEvent;
-      useWorld.getState().apply(event);
+      const message = JSON.parse(msg.data as string) as { type?: string };
+      if (message.type === 'command-event' || message.type === 'command-error') {
+        handleCommandSocketMessage(message as Parameters<typeof handleCommandSocketMessage>[0]);
+        return;
+      }
+      useWorld.getState().apply(message as GameEvent);
     };
     socket.onclose = () => {
       if (current === socket) current = undefined;
+      handleSocketClose();
       useWorld.getState().setConnected(false);
       setTimeout(open, retryMs);
       // Cap the backoff so a restored connection is used within the 5 s reconnect target.
@@ -47,4 +56,11 @@ export function sendAnswer(answer: QuestionAnswer): void {
   if (current && current.readyState === WebSocket.OPEN) {
     current.send(JSON.stringify({ type: 'answer', payload: answer }));
   }
+}
+
+/** Forces the real socket close/reconnect path (used by the reconnect E2E hook). */
+export function forceReconnect(): boolean {
+  if (!current || current.readyState !== WebSocket.OPEN) return false;
+  current.close();
+  return true;
 }

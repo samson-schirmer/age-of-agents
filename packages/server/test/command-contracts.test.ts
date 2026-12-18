@@ -160,10 +160,17 @@ describe('command contracts: schema validation', () => {
       ok: true,
       value: { kind: 'resync', sinceRevision: 0 },
     });
+    expect(
+      validateResyncRequest({ type: 'command-subscribe', sinceRevision: 2, worldId: 'world-abc123' }),
+    ).toEqual({
+      ok: true,
+      value: { kind: 'subscribe', sinceRevision: 2, worldId: 'world-abc123' },
+    });
     for (const bad of [
       { type: 'command-resync', sinceRevision: -1 },
       { type: 'command-resync', sinceRevision: 1.5 },
       { type: 'command-resync', sinceRevision: '3' },
+      { type: 'command-subscribe', worldId: 'sim-agent-0001' },
       { type: 'command-subscribe', extra: 1 },
       { type: 'resync' },
       null,

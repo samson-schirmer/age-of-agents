@@ -250,3 +250,91 @@ No real provider adapter, metered run or network call was added; demo runs use t
   `packages/server/src/server.ts:304` (line moved by added server wiring; not introduced here).
 - New command-core tests were run ten times in a row with no retries and mutation-checked against deliberately
   broken gateway/validator behavior; logs are kept in the task evidence folder.
+
+
+## Phase 2 playable demo RTS interactions (2026-12-18, local-only)
+
+Delivered the playable demo RTS slice on the existing fantasy and sci-fi themes with no paid execution,
+metered provider, credentials or network side effects. The simulation banner, observation mode, transcript
+watchers, pending-question/permission flows, loopback-only binding and session-token checks are preserved.
+
+### Delivered behavior
+
+- Click selects/inspects a unit (peon clicks map to their parent session), shift-click adds/removes,
+  selected indicators and side-panel summaries show, Clear selection/Escape/empty-terrain clicks clear
+  them, and selection never mutates hero execution snapshots. Left drag draws a DOM selection box and
+  selects units across wheel/button zoom and middle/right camera pan; box drags suppress building taps.
+- Ctrl+1–9 assigns the current selection to control groups, 1–9 recalls them, and editable fields
+  (`input`, `textarea`, `select`, `contenteditable`, textbox/combobox roles) ignore game shortcuts and
+  keep default browser handling; outside editable targets Ctrl+1–9/1–9 intentionally preventDefault
+  browser tab-number shortcuts while the game view is active.
+- Contextual command panel labels `managed` (real), `demo-only` (simulated), `observed` and
+  `unsupported` capabilities from server provider descriptors; observation-only units disable assignment
+  and show no simulation label.
+- Assigning an instruction to selected demo units sends versioned commands only for supported providers,
+  shows pending locally and then pending → acknowledged → queued → running → terminal/completed/cancelled/
+  failed/rejected states from real command events, labels simulated execution, cancels queued/running
+  runs, retries failed/cancelled tasks as a new run on the same task with a new run id, deduplicates fast
+  duplicate clicks/pending identical assigns, and keeps one task/run across offline pending resend and
+  reconnect resync. A restarted server is a new world: its snapshot drops stale tasks/history and an
+  old-world `worldId` cannot resume a delta.
+- Demo-only server CLI flags `--command-ms <ms>` and `--fail-first-task` configure simulated duration and
+  deterministic attempt-1 failure; no real provider adapter is registered.
+- Capability categories, command ledger/views, selection geometry and shortcuts are unit tested.
+
+### Tests and evidence
+
+- `npm test`: exit 0; server 65 files / 417 tests, client 41 files / 262 tests (106 files / 679 tests).
+  New test files: `packages/client/tests/{selection,control-groups,command-store,command-capabilities}.test.ts`
+  (29 tests) and `packages/server/test/{command-cli-args,command-resync-world}.test.ts` (4 tests);
+  `command-contracts.test.ts` extends resync-request validation for the optional `worldId`.
+- Repeated rounds: edited/new unit tests ran 10 rounds in a row with no retries (client 4 files / 29
+  tests, server 3 files / 11 tests; 10/10 rounds passed). New RTS selection/command E2E specs (10 tests)
+  ran in 10 fresh rounds and passed 10/10; the visual spec ran with `--repeat-each=10` (40 tests, 1.4m)
+  and all passed. Logs: `evidence/unit-repeats-10x.log`, `evidence/rts-e2e-repeats-10x.log`,
+  `evidence/visual-repeats-10x.log`.
+- Mutation checks against deliberately broken behavior failed as expected and passed after restore:
+  empty box hit-testing, removed editable-target guard, observed→unsupported mapping, omitted `worldId`
+  in resubscribe, CLI fail-first always succeeding, dropped validator `worldId`, and an unguarded
+  cross-world resync (server test saw `resync-delta` instead of `resync-snapshot`), plus E2E breaks for
+  click-select, shift-box selection, cancel, editable-shortcut guard and rebuilt-CLI failure/retry.
+  Logs: `evidence/mutation.log`, `evidence/mutation-e2e.log`, `evidence/mutation-e2e-server.log`.
+- `npm run test:e2e` (`npm run build && playwright test`): exit 0, 22 tests passed in 1.3 min — 8 existing
+  preservation tests, 10 new RTS selection/command/observation/restart tests, and 4 visual baselines.
+- Visual baselines at 1440×900 in both themes: default `demo-{fantasy,scifi}.png` unchanged; selected
+  `demo-{fantasy,scifi}-selected.png` regenerated with the command panel visible and inspected (no
+  clipping/overlap; selected chips, capability badge, instruction field and Clear selection fit between
+  portraits and minimap and left of the side panel).
+- Fresh `npm run bench:gate` (`node eval/benchmark.mjs --gate --skip-build`, this Mac mini Apple M4
+  16 GB, macOS 27.2.1, Node 22.22.3, Chrome 159, seed 7, 20/100/500 agents, 6000 ms sampling):
+  `REGRESSION GATE: PASS`.
+
+| Agents | Avg FPS | Frame p95 ms | Frames over 16.7 ms | JS heap MB | Server RSS (end / peak) MB | Browser RSS MB | Event lag p95 ms | Events/s | Backlog end | CPU % srv/brw | GPU % |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 20 | 13.17 | 133.4 | 70/80 | 35.99 | 82.4 / 95.7 | 850.1 | 129.0 | 78.8 | 0 | 1.4 / 28.6 | 14 |
+| 100 | 14.14 | 133.2 | 81/87 | 54.09 | 123.3 / 144.2 | 926.0 | 123.0 | 313.1 | 0 | 2.2 / 40.8 | 14 |
+| 500 | 11.33 | 133.4 | 64/69 | 92.42 | 357.2 / 357.2 | 1187.3 | 1255.0 | 1300.2 | 3834 | 2.4 / 113.5 | 10 |
+
+  The gate uses the recorded baseline's peak server RSS (83.8 / 142.3 / 353.0 MB) and stayed within all
+  ratio tolerances (heap 20-agent 1.26× < 1.3×; browser RSS 1.03×; peak server RSS 500 1.01×; lag and FPS
+  within bounds). Duplicate/gap/resync counts were zero at all levels. Absolute target status is unchanged
+  and honestly reported: 20-agent 60 FPS / 16.7 ms p95 missed (13.17 FPS / 133.4 ms), 500-agent 150 ms
+  event-lag p95 missed (1255 ms) with 3834 backlog; 20/100-agent event lag p95 targets met (129/123 ms).
+  Log: `evidence/bench-gate.log`.
+- Root `npm run build`: exit 0 (client typecheck + Vite 848 modules, esbuild server bundle). The server
+  workspace `tsc` still fails only on the pre-existing `TS7006` at `packages/server/src/server.ts:304`;
+  `evidence/server-typecheck.log`.
+- Full unit log `evidence/unit-tests.log`; full E2E log `evidence/full-e2e.log`; repeat logs
+  `evidence/unit-repeats-10x.log`, `evidence/rts-e2e-repeats-10x.log`, `evidence/visual-repeats-10x.log`.
+
+### Limitations and pre-existing defects carried
+
+- Headless FPS/event-lag numbers remain a scheduling/browser-process measurement, not a GPU-composited
+  display measurement; 60 FPS / 16.7 ms and 500-agent 150 ms lag targets stay unmet.
+- Reconnect proof covers forced socket close/offline pending sending, server restart resync and the
+  existing stop/restart reconnect E2E; an OS-level network cut is still not separately emulated.
+- Demo commands execute through the scheduler-driven `DemoProviderAdapter` only; no real provider
+  execution (MVP-09 / Phase 3) has been added or verified. 0C engine/creative work remains planned.
+- Pre-existing: server workspace `TS7006`, `npm audit` findings (30 vulnerabilities in transitive deps),
+  upstream issue #13 loopback `/session-token` trust limit, favicon 404, Pixi `[Cache] already has key`
+  warnings after theme switch; visual baselines remain tied to Chrome 159/macOS 1440×900.

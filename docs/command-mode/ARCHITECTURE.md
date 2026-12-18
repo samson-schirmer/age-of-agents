@@ -111,3 +111,45 @@ PixiJS remains the initial renderer and is replaceable behind the world projecti
 (PixiJS vs one web 3D candidate vs Unity 6 when available without purchase) runs in an isolated experiment
 and needs product-owner approval before any production migration. Dependencies point inward: shared <->
 server orchestration; client depends on shared contracts and a renderer-independent projection only.
+
+
+## Phase 2 playable demo interactions (implemented locally)
+
+- **Selection**: `packages/client/src/game/selection-math.ts` owns box normalization, drag-threshold,
+  hit-testing and clamping; `selection-controller.ts` listens on the canvas for left-button pointerdown
+  and on `window` (capture phase) for move/up. It draws a DOM `.selection-box` overlay in the canvas host,
+  so box feedback works without the Pixi ticker (including `?eval=frozen` visual captures). Left drag is
+  selection, so the viewport's drag plugin is restricted to middle/right buttons; wheel zoom is unchanged.
+  Clicks hit-test nearest live unit screen points (peons map to their parent session), shift-click toggles
+  membership, empty terrain/`Escape`/Clear selection clears indicators and summaries. Selection lives in
+  `useWorld` (`selectedSessionIds`, primary `selectedSessionId`, `controlGroups`) and is pruned on snapshot
+  and `hero-removed`; execution snapshots/commands never change selection.
+- **Control groups and shortcuts**: `packages/client/src/shortcuts.ts` maps Ctrl+1–9 (ignoring Meta/Alt/Shift
+  combinations) to assign the current selection and 1–9 to recall a group, outside editable targets and
+  without hijacking browser shortcuts inside text inputs. Outside editable targets `Ctrl+1–9` and
+  `1–9` call `preventDefault`, intentionally claiming browser tab-number shortcuts while the game view
+  has focus; inside editable targets game shortcuts are ignored so browser/text behavior stays default.
+  Editable elements (`input`, `textarea`, `select`, `contenteditable`, `role=textbox/combobox`) ignore
+  game shortcuts; Escape clears selection.
+- **Command capability panel**: `packages/client/src/command/capabilities.ts` derives categories from the
+  server's agent and provider descriptors: `managed` (`real`), `demo-only` (`simulated`), `observed`
+  (observation-only) and `unsupported` (unknown provider or missing action). `CommandPanel.tsx` shows
+  contextual badges, selected chips, disabled controls with reasons for unsupported/observed units, and
+  the visible simulated-execution labels. Observation mode remains monitoring-only and has no simulation
+  banner.
+- **Command ledger and transport**: `command-store.ts` keeps a bounded client-side ledger keyed by
+  `commandId` from validated `command-event` messages (receipts, task states, agent registrations,
+  resync snapshots/deltas) with errors bounded separately. `command-client.ts` subscribes on socket open,
+  sends versioned envelopes, debounces identical quick clicks (300 ms) and reuses pending identical
+  assignments; no terminal state is invented. Reconnect sends `sinceRevision` with the last `worldId`;
+  the server only serves a delta when the world matches, otherwise a full snapshot (a restarted server is
+  a new world and stale tasks/acknowledged history do not carry over). Still-pending submissions are
+  resent with the identical envelope/`commandId` after resync so server idempotency keeps one task/run.
+  `task-view.ts` builds ordered pending → acknowledged → queued → running → terminal steps and attach
+  cancel/retry actions only when capability and task state allow.
+- **Demo CLI hooks**: `packages/server/src/cli-args.ts` adds `--command-ms <ms>` (simulated run duration)
+  and `--fail-first-task` (demo-only fault: attempt 1 fails, retry succeeds), threaded into `startServer`'s
+  `DemoProviderAdapter`. These configure simulated execution only; no real adapter or network call exists.
+- **Observation E2E fixture**: an isolated HOME with one Claude-format transcript verifies the existing
+  watcher/state machine still renders the agent, and the command panel labels it observed with assignment
+  disabled.

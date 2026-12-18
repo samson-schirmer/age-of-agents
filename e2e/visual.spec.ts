@@ -1,5 +1,13 @@
 import { test, expect, type Page } from '@playwright/test';
-import { pickClickableUnit, startDemoServer, waitForPausedScene, waitForServerPaused, VIEWPORT, type DemoServer } from './helpers';
+import {
+  pickClickableUnit,
+  startDemoServer,
+  waitForCommandAgents,
+  waitForPausedScene,
+  waitForServerPaused,
+  VIEWPORT,
+  type DemoServer,
+} from './helpers';
 
 const VISUAL_ARGS = [
   '--demo',
@@ -61,6 +69,7 @@ test.describe('deterministic visual baselines', () => {
       await page.addInitScript((value) => localStorage.setItem('agent-citadel.theme', value), theme);
       await page.goto(`${server.url}/?eval=frozen`);
       await waitScene(page);
+      await waitForCommandAgents(page, 5);
       const unit = await pickClickableUnit(page);
       await page.mouse.click(unit.x, unit.y);
       await page.waitForFunction(
@@ -68,6 +77,7 @@ test.describe('deterministic visual baselines', () => {
         unit.id,
         { timeout: 5000 },
       );
+      await expect(page.getByTestId('command-panel')).toBeVisible();
       await waitScene(page);
       await expect(page).toHaveScreenshot(`demo-${theme}-selected.png`, {
         animations: 'disabled',

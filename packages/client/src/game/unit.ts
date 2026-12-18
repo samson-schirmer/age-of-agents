@@ -174,6 +174,10 @@ export class Unit {
     this.bubbleForced = forced;
   }
 
+  isSelected(): boolean {
+    return this.selected;
+  }
+
   /** Selection from HUD/map: pulsing white ring at the selected unit's feet. */
   setSelected(on: boolean): void {
     if (this.selected === on) return;

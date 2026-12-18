@@ -24,17 +24,22 @@ capability descriptors marking demo and observation-only providers; clear simula
 resync snapshots and deltas; telemetry hooks and a persistence boundary (in-memory default, opt-in JSONL
 journal with restart reconciliation). Existing observation mode is preserved.
 
-Remaining for Phase 2 playable slice and later phases:
+Delivered in Phase 2 playable demo interactions (client, server CLI hooks, local-only):
 
-- Client optimistic pending feedback only (acceptance acknowledged separately from completion is already
-  enforced server-side).
+- Client optimistic pending feedback only; acceptance and completion are rendered from server command
+  events, never fabricated as terminal states.
 - Selection: click to inspect, shift-click add/remove, drag-box across zoom and camera offsets, clear
   selection indicators and selected-agent summaries; selection does not alter execution state.
-- Control groups: Ctrl+1–9 assigns, number keys recall, with guards for text inputs and browser shortcuts.
+- Control groups: Ctrl+1–9 assigns, number keys recall, with guards for text inputs and documented browser-key ownership outside them.
 - Contextual command panel distinguishing observed, managed, demo-only and unsupported capabilities.
 - Demo task assignment showing pending / acknowledged / queued / running / terminal states from actual
   simulator events, with cancellation, failure, retry, reconnect and duplicate-command protection, and a
   visible simulated-execution label.
+
+Remaining for later phases:
+
+- Real provider execution (Phase 3, MVP-09) behind explicit metered-execution approval; simulated results
+  are never presented as real.
 
 ## MVP acceptance checklist (from the project handoff)
 

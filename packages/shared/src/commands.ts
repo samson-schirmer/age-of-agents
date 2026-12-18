@@ -763,28 +763,38 @@ export interface ClientCommandMessage {
 export interface ClientCommandSubscribeMessage {
   type: 'command-subscribe';
   sinceRevision?: number;
+  /** Last command world the client applied; prevents resuming a delta across a server restart. */
+  worldId?: WorldId;
 }
 
 export interface ClientCommandResyncMessage {
   type: 'command-resync';
   sinceRevision?: number;
+  worldId?: WorldId;
 }
 
 export function isValidRevision(value: unknown): value is number {
   return isNonNegativeInt(value);
 }
 
-/** Validation for a client subscribe/resync message's optional sinceRevision. */
-export function validateResyncRequest(input: unknown): ValidationResult<{ sinceRevision?: number; kind: 'subscribe' | 'resync' }> {
+/** Validation for a client subscribe/resync message's optional sinceRevision and worldId. */
+export function validateResyncRequest(input: unknown): ValidationResult<{
+  sinceRevision?: number;
+  worldId?: WorldId;
+  kind: 'subscribe' | 'resync';
+}> {
   if (!isRecord(input)) return { ok: false, errors: ['message: must be an object'] };
   if (input.type !== 'command-subscribe' && input.type !== 'command-resync') {
     return { ok: false, errors: ['message.type: expected command-subscribe or command-resync'] };
   }
-  const allowed = input.type === 'command-subscribe' ? ['type', 'sinceRevision'] : ['type', 'sinceRevision'];
+  const allowed = ['type', 'sinceRevision', 'worldId'];
   const errors: string[] = [];
   checkKeys(input, allowed, ['type'], 'message', errors);
   if (input.sinceRevision !== undefined && !isValidRevision(input.sinceRevision)) {
     errors.push('message.sinceRevision: must be a non-negative integer');
+  }
+  if (input.worldId !== undefined && !isWorldId(input.worldId)) {
+    errors.push('message.worldId: invalid world id');
   }
   if (errors.length > 0) return { ok: false, errors };
   return {
@@ -792,6 +802,7 @@ export function validateResyncRequest(input: unknown): ValidationResult<{ sinceR
     value: {
       kind: input.type === 'command-subscribe' ? 'subscribe' : 'resync',
       ...(input.sinceRevision !== undefined ? { sinceRevision: input.sinceRevision as number } : {}),
+      ...(input.worldId !== undefined ? { worldId: input.worldId as WorldId } : {}),
     },
   };
 }

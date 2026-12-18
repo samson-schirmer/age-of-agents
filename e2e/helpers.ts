@@ -154,3 +154,64 @@ export async function pickClickableUnit(page: Page): Promise<{ id: string; x: nu
   if (!picked) throw new Error('No clickable unit found on the canvas');
   return picked;
 }
+
+
+/** Picks up to `count` separated non-peon units that are currently clickable on the canvas. */
+export async function pickClickableUnits(
+  page: Page,
+  count: number,
+  excludeIds: string[] = [],
+): Promise<{ id: string; x: number; y: number }[]> {
+  const picked = await page.evaluate(({ wanted, excluded }) => {
+    const canvas = document.querySelector('canvas');
+    const rect = canvas?.getBoundingClientRect();
+    if (!rect) return [];
+    const units = window.__aoaEval?.unitPositions() ?? [];
+    const candidates: { id: string; x: number; y: number; spacing: number }[] = [];
+    for (const unit of units) {
+      if (unit.isPeon || excluded.includes(unit.id)) continue;
+      const x = rect.left + unit.x;
+      const y = rect.top + unit.y;
+      if (x < 20 || y < 60 || x > rect.right - 20 || y > rect.bottom - 20) continue;
+      const top = document.elementFromPoint(x, y);
+      if (top !== canvas) continue;
+      let spacing = Number.POSITIVE_INFINITY;
+      for (const other of units) {
+        if (other.id === unit.id) continue;
+        spacing = Math.min(spacing, Math.hypot(other.x - unit.x, other.y - unit.y));
+      }
+      candidates.push({ id: unit.id, x, y, spacing });
+    }
+    candidates.sort((a, b) => b.spacing - a.spacing);
+    return candidates.slice(0, Math.max(0, wanted));
+  }, { wanted: count, excluded: excludeIds });
+  if (picked.length < count) {
+    throw new Error(`Only ${picked.length} clickable units found; needed ${count}`);
+  }
+  return picked.map(({ id, x, y }) => ({ id, x, y }));
+}
+
+/** Waits until the command channel has applied a resync carrying at least `count` agents. */
+export async function waitForCommandAgents(page: Page, count: number): Promise<void> {
+  await page.waitForFunction(
+    (expected) => (window.__aoaEval?.commands().agents.length ?? 0) >= expected,
+    count,
+    { timeout: 15_000 },
+  );
+}
+
+/** Waits until the command channel reports connected. */
+export async function waitForCommandConnected(page: Page): Promise<void> {
+  await page.waitForFunction(() => window.__aoaEval?.commands().connected === true, undefined, {
+    timeout: 10_000,
+  });
+}
+
+/** Reads the server's command gateway state from the page origin. */
+export async function fetchCommandStatus(page: Page): Promise<{
+  worldId: string;
+  revision: number;
+  tasks: { taskId: string; state: string; attempt: number; prompt?: string; execution?: string }[];
+}> {
+  return page.evaluate(async () => (await (await fetch('/command/status')).json()));
+}

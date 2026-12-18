@@ -6,8 +6,10 @@ import { useMapping } from './mapping-store';
 import { useModels } from './model-store';
 import { useWorld } from './store';
 import { installEvalHook } from './eval-hook';
+import { installGlobalShortcuts } from './shortcuts';
 
 installEvalHook();
+installGlobalShortcuts();
 connectWorld();
 // Fetch saved configs from the local server (source of truth).
 void useMapping.getState().hydrate();

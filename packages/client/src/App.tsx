@@ -9,6 +9,7 @@ import { QuestionModal } from './hud/QuestionModal';
 import { BuildingPanel } from './hud/BuildingPanel';
 import { ThemeSwitch } from './hud/ThemeSwitch';
 import { SimulationBanner } from './hud/SimulationBanner';
+import { CommandPanel } from './hud/CommandPanel';
 import { ZoomControls } from './hud/ZoomControls';
 import { ArchitectHall } from './hud/ArchitectHall';
 import './hud/hud.css';
@@ -23,6 +24,7 @@ export function App() {
       <MissionLog />
       <NotificationFeed />
       <SidePanel />
+      <CommandPanel />
       <QuestionModal />
       <BuildingPanel />
       <ArchitectHall />
