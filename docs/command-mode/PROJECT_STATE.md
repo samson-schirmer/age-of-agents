@@ -7,24 +7,28 @@ Last updated: 2026-12-17 (Phase 0B evaluation harness complete).
 - Phase 0A (baseline fork and reproducible project): **complete and verified**.
 - Phase 0B (seeded deterministic simulator and evaluation harness): **complete and verified locally** on
   branch `inf/deterministic-simulator-and-evaluation-harness-1a21` (local-only, not pushed). Deliverables:
-  seeded logical-time simulator for 5/20/100/500 agents with replay and delivery fault injection, visibly
-  labelled demo runs, client sequencing/resync gate, unit/property/contract tests, Playwright E2E and
-  visual regression baselines on both themes, and a 20/100/500-agent benchmark with a regression gate.
+  seeded logical-time simulator for 5/20/100/500 agents with replay and delivery fault injection, decision-
+  aware simulated approval Allow/Deny handling, visibly labelled demo runs, client sequencing/resync gate,
+  unit/property/contract tests, Playwright E2E and visual regression baselines on both themes, and a
+  20/100/500-agent benchmark with a regression gate.
 - Current next work: independent Careful review of the committed 0B version; Phase 0C engine/creative
   research and Phase 1 typed command core may follow after that. No production engine migration, metered
   execution, paid credits, publishing or maintainer contact has happened.
 
 ## Verified Phase 0B facts
 
-- `npm test`: exit 0, 97 files / 604 tests passed (server 60 files / 371 tests; client 37 files / 233 tests).
+- `npm test`: exit 0, 97 files / 612 tests passed (server 60 files / 379 tests; client 37 files / 233 tests).
   New coverage includes generator determinism pinned by golden digests, 15-case workload coverage across
   all presets with delivery faults, trace/property invariants, scripted replay, fault ordering, server
-  WebSocket integration/resync, CLI flags, regression-gate pass/fail/missing-level paths, client
-  sequencing gate and store idempotency, plus a 500-agent load test (generate 72 ms, project 43 ms,
-  49,329 trace events).
-- `npm run test:e2e`: exit 0, 11 Playwright tests passed (~25 s) covering the simulation label, unit click
-  selection/side panel/close, theme switch, zoom controls, reconnect ≤5 s with resync, observation mode
-  without the label, duplicate/out-of-order fault handling with resync/reconnect, and 4 visual baselines
+  WebSocket integration/resync, scheduled disconnect timers, iteration-boundary timestamp/state cleanup,
+  simulated approval Allow/Deny outcomes and runner outcome accounting, engine burst/ambiguous-ack fault
+  knobs, CLI fault normalization and flags, resource token totals, regression-gate pass/fail/missing-level
+  paths, client sequencing gate and store idempotency, plus a 500-agent load test (generate 63 ms,
+  project 36 ms, 49,329 trace events).
+- `npm run test:e2e`: exit 0, 12 Playwright tests passed covering the simulation label, unit click
+  selection/side panel/close, simulated permission Deny failing the task, theme switch, zoom controls,
+  reconnect ≤5 s with resync, observation mode without the label, duplicate/out-of-order fault handling
+  with resync/reconnect, and 4 visual baselines
   (`docs/command-mode/baselines/screenshots/demo-{fantasy,scifi}[-selected].png`) captured at 1440×900 in
   frozen render mode after the simulator pauses.
 - `npm run bench`: recorded `docs/command-mode/baselines/benchmark-baseline.json` on this Mac mini

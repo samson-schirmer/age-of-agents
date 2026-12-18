@@ -243,28 +243,36 @@
       ],
       "seed": "mulberry32 logical-time trace sealed with schema and SHA-256 digest",
       "coverageCases": 15,
-      "deliveryFaults": [
-        "duplicateEvery",
-        "reorderEvery",
-        "delayMs/delayEvery",
-        "burstEveryMs/burstSize",
-        "ambiguousAckEvery",
-        "disconnectAtMs"
-      ]
+      "faultKnobs": {
+        "delivery": [
+          "duplicateEvery",
+          "reorderEvery",
+          "delayMs/delayEvery"
+        ],
+        "engine": [
+          "burstEveryMs/burstSize",
+          "ambiguousAckEvery"
+        ],
+        "server": [
+          "disconnectAtMs (wall-clock timer after startup)"
+        ]
+      },
+      "approvalDecisions": "UI allow follows the trace allow path and completes; UI deny immediately fails the mission, appends a permission-denied transcript line, returns the hero to idle, and suppresses the trace allow-path events for that task; trace digest unchanged"
+
     },
     "tests": {
       "npmTest": {
         "exit": 0,
         "files": 97,
-        "tests": 604,
+        "tests": 612,
         "serverFiles": 60,
-        "serverTests": 371,
+        "serverTests": 379,
         "clientFiles": 37,
         "clientTests": 233
       },
       "e2e": {
         "command": "npm run test:e2e",
-        "tests": 11,
+        "tests": 12,
         "visualBaselines": 4,
         "viewport": "1440x900"
       }

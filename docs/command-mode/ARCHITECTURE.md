@@ -7,7 +7,8 @@ A modular npm-workspaces monolith with three packages:
 ```
 packages/shared   TypeScript protocol types: GameEvent, snapshots, ports (SERVER_PORT 8123, WS_PATH /ws)
 packages/server   Fastify 5 + ws + chokidar + optional better-sqlite3; transcript watchers, state machine,
-                  World, hooks, demo generator, optional Claude Agent SDK launch path, security guard
+                  World, hooks, deterministic simulator (src/simulator/), optional Claude Agent SDK
+                  launch path, security guard
 packages/client   Vite 6 + React 19 + PixiJS 8 + pixi-viewport 6 + zustand 5; GameCanvas, HUD, side
                   panel, minimap, theme switch (fantasy/scifi), i18n
 ```
@@ -16,9 +17,13 @@ Data flow today: agent session transcript → server watcher + per-session state
 events over WebSocket `/ws` → client chooses positions and renders the realm/HUD. The server currently
 keeps the World in memory and broadcasts snapshots; `/health`, `/session-token`, `/hooks*`,
 `/building-stats`, `/sessions*`, `/fs/list`, `/ws` and mapping/model/permission-policy routes exist.
-Demo mode runs a 58-second wall-clock loop in `packages/server/src/demo/scenario.ts` with two heroes and
-one peon and serves no-op stand-ins for hook routes. The client does not yet distinguish demo from real
-sessions in the UI.
+Demo mode runs the seeded deterministic simulator (`SimRunner` in `packages/server/src/simulator/`,
+default seed 1, 20 agents, `standard` scenario): a sealed logical-time trace is projected onto the World
+over WebSocket, `/sim/status` and `/health.simulation` describe it, and no-op stand-ins serve hook routes.
+The client shows a `SIMULATED · scenario · N agents · seed S` banner in both themes; observation mode has
+no banner. Replay/fault CLI, unit/property/contract tests, Playwright E2E, visual baselines and the
+20/100/500 benchmark with regression gates live in `packages/server/src/simulator/cli.ts`, `e2e/`, `eval/`
+and `docs/command-mode/baselines/`.
 
 ## Separation required for command mode
 

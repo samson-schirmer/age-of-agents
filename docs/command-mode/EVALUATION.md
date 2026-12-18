@@ -127,15 +127,26 @@ All work is local-only; no credentials, paid calls or remote resources were used
   digests in the tests.
 - The 15 workload cases (idle, busy, tool-calls, subagents, success, failure, delays, cancellation,
   approvals, reconnect, ambiguous-ack, resource-accounting, bursts, duplicate-delivery,
-  out-of-order-delivery) are covered across every preset once delivery faults are included
-  (`mergeDeliveryCoverage`); the 500-agent trace covers all cases by itself.
+  out-of-order-delivery): every preset's sealed trace (including 500 agents) covers the 13 in-trace
+  cases; duplicate-delivery and out-of-order-delivery exist only as delivery faults and are merged in by
+  `mergeDeliveryCoverage`. Tests assert no missing cases across 5/20/100/500 once those faults are
+  configured (the 500-agent trace alone lacks those two delivery cases).
 - Scripted replay: `packages/server/test/fixtures/scripted-demo.json` is validated and compiled by
   `traceFromScript` (stable ordering by `at`).
-- Fault injection is layered at delivery: `duplicateEvery`, `reorderEvery`, `delayMs` + `delayEvery`,
-  `burstEveryMs`/`burstSize`, `ambiguousAckEvery`, `disconnectAtMs`. CLI flags mirror the generator:
-  `npm run sim:replay -- --agents 20 --seed 7 --scenario standard --faults duplicateEvery=7 --json`.
+- Fault injection knobs act at different layers: `duplicateEvery`, `reorderEvery`, and `delayMs` +
+  `delayEvery` apply at delivery (`applyDeliveryFaults` for offline replay and `createFaultDelivery` for
+  live WebSocket broadcasts); `burstEveryMs`/`burstSize` and `ambiguousAckEvery` alter engine-generated
+  trace events; `disconnectAtMs` closes live WebSocket clients with wall-clock timers started with the
+  server (not logical trace time). The replay CLI normalizes `--faults` once through the shared
+  `normalizeConfig` validator and feeds the normalized faults to both trace generation and delivery
+  planning: `npm run sim:replay -- --agents 20 --seed 7 --scenario standard --faults duplicateEvery=7 --json`.
 - Demo mode (`--demo`) runs the seeded simulator and exposes `/sim/status`; `/health` carries the
   `simulation` block. Non-demo observation mode omits it.
+- Simulated tool-permission approvals honor the UI choice: Allow completes the task along the trace's
+  deterministic continuation; Deny immediately closes the prompt, fails the mission with a
+  `Permission denied: <tool> (<detail>)` transcript line, returns the hero to idle, and suppresses the
+  trace's allow-path events for that task. Trace digests are unchanged; the projected world outcome
+  depends on the interactive choice (D-14).
 
 ### Client labelling, sequencing and evaluation hook
 
@@ -152,8 +163,8 @@ All work is local-only; no credentials, paid calls or remote resources were used
 
 | Layer | Command | Coverage added in 0B |
 | --- | --- | --- |
-| Unit, property, contract | `npm test` | Simulator determinism/digests/coverage/properties (`simulator.test.ts`), replay/fault ordering (`simulator-replay-faults.test.ts`), server integration and fault boundary (`simulator-server.test.ts`), CLI flags (`sim-cli-args.test.ts`), regression gate CLI (`benchmark-gate.test.ts`), client gate/store (`packages/client/tests/sim-metrics.test.ts`), 500-agent load budget |
-| Playwright E2E | `npm run test:e2e` (builds, then 11 tests) | Demo label, unit click + side panel + close, theme switch, zoom controls, reconnect ≤5 s, observation mode without label, duplicate/out-of-order faults with resync and reconnect |
+| Unit, property, contract | `npm test` | Simulator determinism/digests/coverage/properties, token totals, engine burst/ambiguous-ack knobs, CLI fault normalization (`simulator.test.ts`), replay/delivery-fault ordering, iteration boundary, simulated approval Allow/Deny outcomes and runner outcome accounting (`simulator-replay-faults.test.ts`), server integration, fault boundary and scheduled disconnect timers (`simulator-server.test.ts`), English content guard (`demo-language.test.ts`), CLI flags (`sim-cli-args.test.ts`), regression gate CLI (`benchmark-gate.test.ts`), client gate/store (`packages/client/tests/sim-metrics.test.ts`), 500-agent load budget |
+| Playwright E2E | `npm run test:e2e` (builds, then 12 tests) | Demo label, unit click + side panel + close, simulated permission Deny failing the task, theme switch, zoom controls, reconnect ≤5 s, observation mode without label, duplicate/out-of-order faults with resync and reconnect |
 | Visual regression | part of `npm run test:e2e` | 4 baselines at 1440×900 in both themes: default scene and selected-unit side panel |
 | Performance/load + gate | `npm run bench`, `npm run bench:gate` | 20/100/500 agents: FPS, frame time, memory, event lag, throughput, backlog, CPU, GPU; ratio gate vs recorded baseline |
 

@@ -179,6 +179,173 @@ describe('SimRunner live loop', () => {
       const resolvedForId = events.filter((type) => type === 'pending-question-resolved').length;
       const requestedTotal = events.filter((type) => type === 'pending-question').length;
       expect(resolvedForId).toBeLessThanOrEqual(requestedTotal);
+      const mission = world.snapshot().missions.find((item) => item.id === requested.taskId);
+      expect(mission?.status).toBe('completed');
+    }
+  });
+});
+
+describe('simulated approval choices', () => {
+  it('honors a UI deny by failing the mission, recording the denial and suppressing the trace allow path', () => {
+    const trace = generateTrace({ seed: 7, agents: 5, loopMs: 3000, epochMs: EPOCH });
+    const requestIndex = trace.events.findIndex((event) => event.kind === 'approval-requested');
+    const requested = trace.events[requestIndex];
+    expect(requested.kind).toBe('approval-requested');
+    if (requested.kind !== 'approval-requested' || !requested.taskId) return;
+    const taskId = requested.taskId;
+
+    const runDeny = () => {
+      const world = new World();
+      const projector = new WorldProjector(world, EPOCH);
+      const eventLog: string[] = [];
+      world.onEvent((event) => eventLog.push(event.type));
+      for (const event of trace.events.slice(0, requestIndex + 1)) projector.apply(event);
+      const id = requested.payload.questionId;
+      expect(projector.openQuestions().map((q) => q.id)).toContain(id);
+      expect(projector.resolveApproval(id, 'deny')).toBe(true);
+      expect(projector.resolveApproval(id, 'deny')).toBe(false);
+      expect(projector.openQuestions().map((q) => q.id)).not.toContain(id);
+      for (const event of trace.events.slice(requestIndex + 1)) projector.apply(event);
+      return { world, projector, eventLog };
+    };
+
+    const first = runDeny();
+    const mission = first.world.snapshot().missions.find((item) => item.id === taskId);
+    expect(mission?.status).toBe('failed');
+    expect(mission?.completedAt).toBe(new Date(EPOCH + requested.logicalTimeMs).toISOString());
+    expect(first.projector.isTaskDenied(taskId)).toBe(true);
+    expect(
+      first.eventLog.filter((type) => type === 'pending-question-resolved'),
+    ).toHaveLength(1);
+    const missionEvents = first.world
+      .snapshot()
+      .missions.filter((item) => item.id === taskId);
+    expect(missionEvents).toHaveLength(1);
+    const transcript = first.world
+      .snapshot()
+      .transcripts.filter((line) => line.sessionId === requested.agentId)
+      .map((line) => line.text);
+    expect(transcript).toContain('Permission denied: Bash (npm test)');
+    expect(transcript.some((text) => text.startsWith('Completed:'))).toBe(false);
+    const hero = first.world.getHero(requested.agentId ?? '');
+    expect(hero?.state).toBe('idle');
+    expect(hero?.recentActions?.map((action) => action.tool)).toEqual(['Read']);
+
+    const second = runDeny();
+    expect(snapshotState(second.projector, second.world)).toBe(
+      snapshotState(first.projector, first.world),
+    );
+  });
+
+  it('counts a denied live task as failed rather than succeeded in runner outcomes', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(EPOCH));
+    try {
+      const world = new World();
+      const projector = new WorldProjector(world, EPOCH);
+      const runner = new SimRunner(world, projector, {
+        seed: 7,
+        agents: 5,
+        scenario: 'standard',
+        loopMs: 6000,
+      });
+      runner.start();
+      vi.advanceTimersByTime(1500);
+      const question = projector.openQuestions().find((q) => q.id === 'sim-question-3-0-1');
+      expect(question).toBeDefined();
+      const taskId = 'sim-task-3-0-1';
+      expect(world.snapshot().missions.find((m) => m.id === taskId)?.status).toBe('active');
+      expect(runner.resolveApproval(question!.id, 'deny')).toBe(true);
+      expect(world.snapshot().missions.find((m) => m.id === taskId)?.status).toBe('failed');
+      expect(world.getHero('sim-agent-0003')?.state).toBe('idle');
+      vi.advanceTimersByTime(4000);
+      const status = runner.status();
+      expect(status.taskOutcomes).toEqual({ succeeded: 3, failed: 2, cancelled: 1 });
+      expect(world.snapshot().missions.find((m) => m.id === taskId)?.status).toBe('failed');
+      expect(world.snapshot().transcripts.some((line) => line.text === 'Permission denied: Bash (npm test)')).toBe(true);
+      runner.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+
+describe('SimRunner iteration boundary', () => {
+  it('advances timestamps across loop iterations instead of restarting at the epoch', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(EPOCH));
+    try {
+      const world = new World();
+      const projector = new WorldProjector(world, EPOCH);
+      const runner = new SimRunner(world, projector, {
+        seed: 7,
+        agents: 5,
+        scenario: 'standard',
+        loopMs: 6000,
+      });
+      const timestamps: number[] = [];
+      world.onEvent((event) => {
+        if (event.type === 'hero-spawned' || event.type === 'hero-updated') {
+          timestamps.push(Date.parse(event.hero.lastActivityAt));
+        } else if (event.type === 'mission-started') {
+          timestamps.push(Date.parse(event.mission.startedAt));
+        } else if (event.type === 'mission-completed' && event.mission.completedAt) {
+          timestamps.push(Date.parse(event.mission.completedAt));
+        } else if (event.type === 'transcript-line') {
+          timestamps.push(Date.parse(event.line.ts));
+        } else if (event.type === 'pending-question') {
+          timestamps.push(Date.parse(event.question.createdAt));
+        }
+      });
+      runner.start();
+      vi.advanceTimersByTime(6600);
+      expect(timestamps.length).toBeGreaterThan(0);
+      expect(timestamps[0]).toBeGreaterThanOrEqual(EPOCH);
+      expect(timestamps.every((ts, index) => index === 0 || ts >= timestamps[index - 1])).toBe(true);
+      expect(Math.max(...timestamps)).toBeGreaterThanOrEqual(EPOCH + 6000);
+      runner.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('finalizes leftover missions, peons and open questions when the next loop starts', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(EPOCH));
+    try {
+      const world = new World();
+      const projector = new WorldProjector(world, EPOCH);
+      const runner = new SimRunner(world, projector, {
+        seed: 7,
+        agents: 5,
+        scenario: 'standard',
+        loopMs: 6000,
+      });
+      runner.start();
+      vi.advanceTimersByTime(5975);
+      const before = world.snapshot();
+      const staleMissions = before.missions.filter(
+        (m) => m.id.includes('-0-') && m.status === 'active',
+      );
+      expect(staleMissions.length).toBeGreaterThan(0);
+      expect(before.peons.some((p) => p.agentId.includes('-0-'))).toBe(true);
+      expect(projector.openQuestions().some((q) => q.id.includes('-0-'))).toBe(true);
+
+      vi.advanceTimersByTime(500);
+      const after = world.snapshot();
+      expect(after.missions.filter((m) => m.id.includes('-0-') && m.status === 'active')).toEqual([]);
+      for (const mission of after.missions.filter((m) => m.id.includes('-0-'))) {
+        if (staleMissions.some((stale) => stale.id === mission.id)) {
+          expect(mission.status).toBe('failed');
+          expect(mission.completedAt).toBeDefined();
+        }
+      }
+      expect(after.peons.filter((p) => p.agentId.includes('-0-'))).toEqual([]);
+      expect(projector.openQuestions().filter((q) => q.id.includes('-0-'))).toEqual([]);
+      runner.stop();
+    } finally {
+      vi.useRealTimers();
     }
   });
 });

@@ -129,6 +129,55 @@ describe('demo simulator server integration', () => {
   }, 10000);
 });
 
+describe('scheduled disconnect fault', () => {
+  it('closes live WebSocket clients at disconnectAtMs wall-clock times and keeps serving', async () => {
+    const started = Date.now();
+    server = await startServer({
+      port: 0,
+      demo: true,
+      tokenPath: tokenPath(),
+      sim: { seed: 7, agents: 5, loopMs: 10000, faults: { disconnectAtMs: [1200] } },
+    });
+    const status = (await (await fetch(`${server.url}/sim/status`)).json()) as SimStatus;
+    expect(status.faults).toContain('disconnectAt=1200ms');
+    const ws = new WebSocket(`${server.url.replace('http', 'ws')}${WS_PATH}?token=${server.token}`);
+    try {
+      await new Promise<void>((resolve, reject) => {
+        ws.once('open', () => resolve());
+        ws.once('error', reject);
+      });
+      const closedAt = await new Promise<number>((resolve, reject) => {
+        if (ws.readyState === WebSocket.CLOSED) {
+          resolve(Date.now());
+          return;
+        }
+        const timer = setTimeout(() => reject(new Error('disconnectAtMs did not close the client')), 3000);
+        ws.once('close', () => {
+          clearTimeout(timer);
+          resolve(Date.now());
+        });
+      });
+      expect(closedAt - started).toBeGreaterThanOrEqual(500);
+      // The server stays up; a fresh client can connect after the scheduled disconnect.
+      const next = new WebSocket(`${server.url.replace('http', 'ws')}${WS_PATH}?token=${server.token}`);
+      try {
+        const snapshot = await new Promise<GameEvent>((resolve, reject) => {
+          next.once('error', reject);
+          next.on('message', (data) => {
+            const event = JSON.parse(String(data)) as GameEvent;
+            if (event.type === 'snapshot') resolve(event);
+          });
+        });
+        expect(snapshot.type).toBe('snapshot');
+      } finally {
+        next.terminate();
+      }
+    } finally {
+      ws.terminate();
+    }
+  }, 10000);
+});
+
 describe('headless 500-agent load', () => {
   it('generates and projects a 500-agent trace deterministically within a bounded budget', () => {
     const epoch = 1_767_225_600_000;

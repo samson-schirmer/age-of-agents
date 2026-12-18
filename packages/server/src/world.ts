@@ -14,7 +14,7 @@ const TRANSCRIPT_BUFFER = 200;
 
 /**
  * In-memory world state. The only server-side source of truth: watcher, hooks,
- * and demo generator all mutate the world through these methods, and every
+ * and demo simulator all mutate the world through these methods, and every
  * mutation emits an event to connected clients.
  */
 export class World {

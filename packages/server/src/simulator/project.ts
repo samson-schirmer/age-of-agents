@@ -9,7 +9,11 @@ import type { SimTrace, SimTraceEvent } from './types.js';
  */
 export class WorldProjector {
   private questions = new Map<string, PendingQuestion>();
+  private questionTasks = new Map<string, string>();
   private resolvedQuestions = new Set<string>();
+  private deniedTasks = new Set<string>();
+  private appliedIteration: number | undefined;
+  private lastLogicalTimeMs = 0;
 
   constructor(
     private readonly world: World,
@@ -24,14 +28,65 @@ export class WorldProjector {
     return [...this.questions.values()];
   }
 
-  /** Answers a simulator pending question from the UI; later trace resolution is ignored. */
+  /** True once a UI denial has replaced the trace's allow path for this task. */
+  isTaskDenied(taskId: string): boolean {
+    return this.deniedTasks.has(taskId);
+  }
+
+  /**
+   * Answers a simulator pending question from the UI. Allow follows the trace's
+   * deterministic allow continuation; Deny immediately projects a failed mission
+   * and suppresses the trace's allow-path events for that task, so the demo
+   * outcome depends on the choice. The trace digest itself is unchanged.
+   */
   resolveApproval(id: string, decision: 'allow' | 'deny'): boolean {
-    if (!this.questions.has(id)) return false;
+    const question = this.questions.get(id);
+    if (!question) return false;
     this.resolvedQuestions.add(id);
     this.questions.delete(id);
     this.world.emitCustom({ type: 'pending-question-resolved', id });
-    void decision; // trace-level decision stays deterministic; UI resolution only closes the prompt
+    if (decision === 'deny') {
+      const taskId = this.questionTasks.get(id) ?? this.activeMissionId(question.sessionId);
+      if (taskId) this.projectDenial(taskId, question, this.iso(this.lastLogicalTimeMs));
+    }
     return true;
+  }
+
+  private activeMissionId(sessionId: string | undefined): string | undefined {
+    if (!sessionId) return undefined;
+    let latest: { id: string; startedAt: string } | undefined;
+    for (const mission of this.world.snapshot().missions) {
+      if (mission.sessionId !== sessionId || mission.status !== 'active') continue;
+      if (!latest || mission.startedAt >= latest.startedAt) latest = mission;
+    }
+    return latest?.id;
+  }
+
+  private projectDenial(taskId: string, question: PendingQuestion, ts: string): void {
+    this.deniedTasks.add(taskId);
+    const mission = this.world.snapshot().missions.find((item) => item.id === taskId);
+    if (mission && mission.status === 'active') {
+      this.world.completeMission(taskId, 'failed', ts);
+      this.world.emitTranscriptLine({
+        type: 'transcript-line',
+        line: {
+          sessionId: question.sessionId,
+          role: 'assistant',
+          text: `Permission denied: ${question.tool ?? 'tool'}${question.detail ? ` (${question.detail})` : ''}`,
+          ts,
+        },
+      });
+    }
+    const hero = this.world.getHero(question.sessionId);
+    if (hero) {
+      this.world.upsertHero({
+        ...hero,
+        state: 'idle',
+        currentTool: undefined,
+        toolDetail: undefined,
+        lastActivityAt: ts,
+      });
+    }
   }
 
   private iso(logicalTimeMs: number): string {
@@ -45,8 +100,38 @@ export class WorldProjector {
     this.world.upsertHero({ ...hero, ...patch, lastActivityAt: this.iso(logicalTimeMs) });
   }
 
+  /**
+   * The trace cuts off mid-flow at each loop boundary, and the next iteration
+   * reuses the same session ids. Close whatever the previous iteration left
+   * active so stale missions, peons and questions do not survive into it.
+   */
+  private finalizeIteration(ts: string): void {
+    const snapshot = this.world.snapshot();
+    for (const mission of snapshot.missions) {
+      if (mission.status === 'active') this.world.completeMission(mission.id, 'failed', ts);
+    }
+    for (const peon of snapshot.peons) this.world.completePeon(peon.agentId);
+    for (const id of [...this.questions.keys()]) {
+      this.questions.delete(id);
+      this.world.emitCustom({ type: 'pending-question-resolved', id });
+    }
+    this.questionTasks.clear();
+    this.resolvedQuestions.clear();
+    this.deniedTasks.clear();
+  }
+
   apply(event: SimTraceEvent): void {
     const ts = this.iso(event.logicalTimeMs);
+    if (this.appliedIteration !== undefined && event.iteration > this.appliedIteration) {
+      this.finalizeIteration(ts);
+    }
+    if (this.appliedIteration === undefined || event.iteration > this.appliedIteration) {
+      this.appliedIteration = event.iteration;
+    }
+    this.lastLogicalTimeMs = event.logicalTimeMs;
+    // A UI denial already produced the failed mission, transcript and idle hero;
+    // the trace's remaining allow-path events for the same task must not undo it.
+    if (event.taskId && this.deniedTasks.has(event.taskId)) return;
     switch (event.kind) {
       case 'agent-spawned': {
         const p = event.payload;
@@ -152,6 +237,8 @@ export class WorldProjector {
           options: [{ label: 'Allow' }, { label: 'Deny' }],
           createdAt: ts,
         };
+        const taskId = event.taskId ?? this.activeMissionId(event.agentId);
+        if (taskId) this.questionTasks.set(p.questionId, taskId);
         this.questions.set(p.questionId, question);
         this.world.emitCustom({ type: 'pending-question', question });
         break;

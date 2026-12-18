@@ -3,6 +3,7 @@ import { generateTrace } from './engine.js';
 import { mergeDeliveryCoverage, missingCases, traceFromScript, validateTrace } from './trace.js';
 import { applyDeliveryFaults } from './faults.js';
 import {
+  normalizeFaults,
   parseFaultSpec,
   type ScriptedScenario,
   type SimScenario,
@@ -31,6 +32,10 @@ function main(): void {
   const tracePath = value('--trace');
   const outPath = value('--out');
   const faultsSpec = value('--faults');
+  // Validate --faults once through the shared normalizer; malformed specs fail
+  // here just as they do in the server path, and the same values feed engine
+  // trace generation and the delivery plan below.
+  const faults = normalizeFaults(parseFaultSpec(faultsSpec));
 
   let trace: SimTrace;
   if (tracePath) {
@@ -47,17 +52,13 @@ function main(): void {
       agents: Number(value('--agents') ?? 5),
       scenario: (value('--scenario') ?? 'standard') as SimScenario,
       ...(value('--loop-ms') !== undefined ? { loopMs: Number(value('--loop-ms')) } : {}),
+      faults,
     });
   }
-  const faults = parseFaultSpec(faultsSpec);
-  const coverage = faults
-    ? mergeDeliveryCoverage(trace.summary.cases, applyDeliveryFaults(trace, {
-        delayMs: 0,
-        burstSize: 8,
-        disconnectAtMs: [],
-        ...faults,
-      }).counts)
-    : trace.summary.cases;
+  const coverage = mergeDeliveryCoverage(
+    trace.summary.cases,
+    applyDeliveryFaults(trace, faults).counts,
+  );
   const report = {
     digest: trace.digest,
     scenario: trace.scenario,

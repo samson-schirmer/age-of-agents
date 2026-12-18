@@ -78,9 +78,11 @@ final art direction happens before the Phase 0C evaluation and explicit product-
 ## D-11 — Deterministic logical-time simulator and delivery faults (2026-12-17)
 
 The simulator generates a seeded logical-time trace server-side and seals it with a schema version and
-SHA-256 digest; wall clock only paces when events are released. Delivery faults (duplicates, reordering,
-delays, bursts, ambiguous acks, disconnects) are layered separately over the workload trace and merged into
-coverage, so the same 15-case workload matrix is exercised with or without transport faults. The demo
+SHA-256 digest; wall clock only paces when events are released. Fault knobs act by layer: duplicates,
+reordering and delays apply at transport delivery (`applyDeliveryFaults` / `createFaultDelivery`);
+`burstEveryMs`/`burstSize` and `ambiguousAckEvery` shape engine-generated trace events; `disconnectAtMs`
+closes live WebSocket clients at wall-clock milliseconds after startup. Delivery fault coverage is merged
+with trace coverage so the 15-case workload matrix is exercised with or without transport faults. The demo
 replaces its wall-clock scenario with `SimRunner` (default seed 1, 20 agents, `standard`) and exposes
 `/sim/status` plus a `simulation` block on `/health`; observation mode is unchanged except for the optional
 `sim` metadata field on events.
@@ -105,3 +107,15 @@ WebSocket.
 Absolute targets (60 FPS / 16.7 ms p95 at 20 agents, 150 ms event-lag p95) are printed separately because
 the headless baseline misses them (12.6 FPS, 116.7 ms at 20; 1371 ms lag p95 at 500 with 4171 backlog).
 Real-display 60 FPS measurement and hot-path optimization remain open.
+
+
+## D-14 — Demo approvals honor Allow and Deny (source: answer on review card, 2026-12-17)
+
+The captain chose decision-aware demo approvals over leaving the prompt interactive but ignored or making
+it display-only. A simulated tool-permission card now records the UI answer: Allow follows the trace's
+deterministic allow continuation and completes the task; Deny immediately closes the question, marks the
+mission failed at the current logical event time, appends `Permission denied: <tool> (<detail>)` to the
+hero transcript, returns the hero to idle, and suppresses the trace's remaining allow-path events for that
+task. Live runner outcomes count a denied task as failed. The generated trace and its digest do not
+change; only the projected world state depends on the interactive choice. Deny is covered by server unit
+tests and a Playwright E2E test against the paused approval window.

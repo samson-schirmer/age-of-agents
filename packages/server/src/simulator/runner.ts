@@ -39,9 +39,14 @@ export class SimRunner {
     this.iteration = this.config.iteration;
     this.epochMs = Date.now();
     this.wallStart = this.epochMs;
-    this.projector.setEpochMs(this.epochMs);
+    this.projector.setEpochMs(this.epochFor(this.iteration));
     this.trace = this.traceFor(this.iteration);
     this.world.setMetaProvider(() => this.nextMeta());
+  }
+
+  /** Trace timestamps are relative to the iteration start, so each loop advances the epoch. */
+  private epochFor(iteration: number): number {
+    return this.epochMs + iteration * this.config.loopMs;
   }
 
   private traceFor(iteration: number): SimTrace {
@@ -100,7 +105,8 @@ export class SimRunner {
         this.projector.apply(event);
         this.emittedEvents += 1;
         if (event.kind === 'mission-finished') {
-          if (event.payload.status === 'completed') this.outcomes.succeeded += 1;
+          if (event.taskId && this.projector.isTaskDenied(event.taskId)) this.outcomes.failed += 1;
+          else if (event.payload.status === 'completed') this.outcomes.succeeded += 1;
           else if (event.payload.status === 'failed') this.outcomes.failed += 1;
           else this.outcomes.cancelled += 1;
         }
@@ -115,6 +121,8 @@ export class SimRunner {
       if (this.eventIndex >= this.trace.events.length) {
         if (elapsed < base + this.config.loopMs) return;
         this.iteration += 1;
+        this.currentLogical = this.iteration * this.config.loopMs;
+        this.projector.setEpochMs(this.epochFor(this.iteration));
         this.trace = this.traceFor(this.iteration);
         this.eventIndex = 0;
         continue;

@@ -84,15 +84,22 @@ function summarize(events: SimTraceEvent[], agents: number): SimTraceSummary {
     'out-of-order-delivery': 0,
     'ambiguous-acknowledgements': has(events, 'receipt-ambiguous') + has(events, 'receipt-reconciled'),
   };
+  const latestUsage = new Map<string, { input: number; output: number; context: number }>();
+  for (const event of events) {
+    if (event.kind !== 'resource') continue;
+    latestUsage.set(event.agentId ?? `anonymous:${event.seq}`, {
+      input: event.payload.inputTokens,
+      output: event.payload.outputTokens,
+      context: event.payload.contextTokens,
+    });
+  }
   let input = 0;
   let output = 0;
   let context = 0;
-  for (const event of events) {
-    if (event.kind === 'resource') {
-      input = Math.max(input, event.payload.inputTokens);
-      output = Math.max(output, event.payload.outputTokens);
-      context = Math.max(context, event.payload.contextTokens);
-    }
+  for (const usage of latestUsage.values()) {
+    input += usage.input;
+    output += usage.output;
+    context += usage.context;
   }
   return {
     agents,

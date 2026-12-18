@@ -28,8 +28,10 @@ export const SIM_CASES = [
 export type SimCase = (typeof SIM_CASES)[number];
 
 /**
- * Fault injection knobs. The `*Every` values act on event/delivery sequence
- * numbers; `disconnectAtMs` closes live WebSocket clients at logical times.
+ * Fault injection knobs. `duplicateEvery`, `reorderEvery` and `delayEvery` act on
+ * delivery sequence numbers; `burstEveryMs`/`burstSize` and `ambiguousAckEvery`
+ * shape engine-generated trace events; `disconnectAtMs` closes live WebSocket
+ * clients at wall-clock milliseconds after server startup, not logical trace time.
  */
 export interface FaultConfig {
   duplicateEvery?: number;
@@ -96,7 +98,7 @@ function optionalPositive(value: number | undefined, name: string): number | und
   return value;
 }
 
-function normalizeFaults(faults: FaultConfig | undefined): NormalizedFaults {
+export function normalizeFaults(faults: FaultConfig | undefined): NormalizedFaults {
   const f = faults ?? {};
   const duplicates = optionalPositive(f.duplicateEvery, 'faults.duplicateEvery');
   const reorder = optionalPositive(f.reorderEvery, 'faults.reorderEvery');

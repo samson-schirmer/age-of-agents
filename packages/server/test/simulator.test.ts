@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -82,6 +83,76 @@ describe('seeded simulator determinism', () => {
     expect(a.digest).toBe(b.digest);
     expect(a.digest).not.toBe(zero.digest);
     expect(a.events.some((event) => event.taskId?.includes('-1-') ?? false)).toBe(true);
+  });
+});
+
+describe('simulator summary accounting and fault knobs', () => {
+  it('resource summary sums each agent latest payload instead of the single largest event', () => {
+    const trace = traceFor(5, 7);
+    expect(trace.summary.tokens).toEqual({ input: 279387, output: 71421, context: 910481 });
+    expect(trace.summary.tokens.context).toBeGreaterThan(200_000);
+  });
+
+  it('engine burst and ambiguous-ack knobs shape the trace events', () => {
+    const base = generateTrace({ seed: 7, agents: 4, loopMs: 2500, epochMs: EPOCH });
+    const faulted = generateTrace({
+      seed: 7,
+      agents: 4,
+      loopMs: 2500,
+      epochMs: EPOCH,
+      faults: { burstEveryMs: 1000, burstSize: 4, ambiguousAckEvery: 2 },
+    });
+    const bursts = faulted.events.filter((event) => event.kind === 'burst');
+    expect(bursts.map((event) => event.payload)).toEqual([
+      { burstId: 'sim-fault-burst-0-1', size: 4 },
+      { burstId: 'sim-fault-burst-0-2', size: 4 },
+    ]);
+    expect(faulted.summary.burstEvents).toBe(8);
+    expect(faulted.summary.cases['event-bursts']).toBe(2);
+    expect(base.events.some((event) => event.kind === 'receipt-ambiguous')).toBe(false);
+    const ambiguous = faulted.events.filter((event) => event.kind === 'receipt-ambiguous');
+    expect(ambiguous).toHaveLength(3);
+    expect(ambiguous.every((event) => event.payload.reason === 'ack-timeout')).toBe(true);
+    expect(new Set(ambiguous.map((event) => event.agentId))).toEqual(
+      new Set(['sim-agent-0002', 'sim-agent-0004']),
+    );
+    expect(faulted.summary.cases['ambiguous-acknowledgements']).toBe(5);
+  });
+
+  it('sim:replay CLI normalizes faults and applies them to both trace generation and delivery', () => {
+    const cli = fileURLToPath(new URL('../src/simulator/cli.ts', import.meta.url));
+    const root = fileURLToPath(new URL('../../..', import.meta.url));
+    const run = (args: string[]) =>
+      spawnSync(process.execPath, ['--import', 'tsx', cli, ...args], {
+        cwd: root,
+        encoding: 'utf8',
+      });
+    const ok = run([
+      '--agents', '4',
+      '--loop-ms', '2500',
+      '--faults', 'duplicateEvery=5,reorderEvery=7,burstEveryMs=1000,burstSize=4,ambiguousAckEvery=2',
+      '--json',
+    ]);
+    expect(ok.status, ok.stderr).toBe(0);
+    const report = JSON.parse(ok.stdout) as {
+      summary: { burstEvents: number; cases: Record<string, number> };
+      coverage: Record<string, number>;
+      missingCases: string[];
+    };
+    expect(report.summary.burstEvents).toBe(8);
+    expect(report.summary.cases['event-bursts']).toBe(2);
+    expect(report.summary.cases['ambiguous-acknowledgements']).toBe(5);
+    expect(report.coverage['duplicate-delivery']).toBe(16);
+    expect(report.coverage['out-of-order-delivery']).toBe(24);
+    expect(report.missingCases).not.toContain('duplicate-delivery');
+    expect(report.missingCases).not.toContain('out-of-order-delivery');
+
+    const badDuplicate = run(['--agents', '4', '--faults', 'duplicateEvery=1']);
+    expect(badDuplicate.status).not.toBe(0);
+    expect(badDuplicate.stderr).toContain('faults.duplicateEvery must be >= 2');
+    const badDelay = run(['--agents', '4', '--faults', 'delayEvery=5']);
+    expect(badDelay.status).not.toBe(0);
+    expect(badDelay.stderr).toContain('faults.delayEvery requires faults.delayMs > 0');
   });
 });
 
