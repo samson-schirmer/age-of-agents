@@ -137,9 +137,10 @@ All work is local-only; no credentials, paid calls or remote resources were used
   `delayEvery` apply at delivery (`applyDeliveryFaults` for offline replay and `createFaultDelivery` for
   live WebSocket broadcasts); `burstEveryMs`/`burstSize` and `ambiguousAckEvery` alter engine-generated
   trace events; `disconnectAtMs` closes live WebSocket clients with wall-clock timers started with the
-  server (not logical trace time). The replay CLI normalizes `--faults` once through the shared
-  `normalizeConfig` validator and feeds the normalized faults to both trace generation and delivery
-  planning: `npm run sim:replay -- --agents 20 --seed 7 --scenario standard --faults duplicateEvery=7 --json`.
+  server (not logical trace time). The replay CLI parses `--faults` with `parseFaultSpec`, validates and
+  normalizes once through `normalizeFaults`, and feeds the normalized faults to both trace generation and
+  delivery planning:
+  `npm run sim:replay -- --agents 20 --seed 7 --scenario standard --faults duplicateEvery=7 --json`.
 - Demo mode (`--demo`) runs the seeded simulator and exposes `/sim/status`; `/health` carries the
   `simulation` block. Non-demo observation mode omits it.
 - Simulated tool-permission approvals honor the UI choice: Allow completes the task along the trace's

@@ -81,9 +81,10 @@ The simulator generates a seeded logical-time trace server-side and seals it wit
 SHA-256 digest; wall clock only paces when events are released. Fault knobs act by layer: duplicates,
 reordering and delays apply at transport delivery (`applyDeliveryFaults` / `createFaultDelivery`);
 `burstEveryMs`/`burstSize` and `ambiguousAckEvery` shape engine-generated trace events; `disconnectAtMs`
-closes live WebSocket clients at wall-clock milliseconds after startup. Delivery fault coverage is merged
-with trace coverage so the 15-case workload matrix is exercised with or without transport faults. The demo
-replaces its wall-clock scenario with `SimRunner` (default seed 1, 20 agents, `standard`) and exposes
+closes live WebSocket clients at wall-clock milliseconds after startup. The trace covers 13 of the 15
+workload cases; duplicate-delivery and out-of-order-delivery are merged in only when transport faults are
+configured, which completes the 15-case matrix in the coverage tests. The demo replaces its wall-clock
+scenario with `SimRunner` (default seed 1, 20 agents, `standard`) and exposes
 `/sim/status` plus a `simulation` block on `/health`; observation mode is unchanged except for the optional
 `sim` metadata field on events.
 

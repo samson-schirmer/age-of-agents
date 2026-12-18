@@ -4,8 +4,11 @@ import type { SimTrace, SimTraceEvent } from './types.js';
 
 /**
  * Projects simulator trace events onto the existing observation-mode World.
- * One trace event maps to zero or one World mutation; timestamps come from the
- * configured epoch plus logical time so the projection is reproducible.
+ * A trace event normally maps to zero or one World mutation, with two
+ * exceptions: the first event of a new loop first finalizes leftover missions,
+ * peons and questions, and a UI denial projects the failed mission, denial
+ * transcript and idle hero while suppressing that task's later allow-path
+ * events. Timestamps come from the configured epoch plus logical time.
  */
 export class WorldProjector {
   private questions = new Map<string, PendingQuestion>();
