@@ -1,11 +1,17 @@
 import {
+  COMMAND_ERROR_MESSAGE_TYPE,
+  COMMAND_EVENT_MESSAGE_TYPE,
   COMMAND_SCHEMA_VERSION,
   asAgentId,
   asCommandId,
   canRetryTask,
   isTerminalTaskState,
+  type ClientCommandMessage,
+  type ClientCommandSubscribeMessage,
   type CommandBodyV1,
   type CommandEnvelopeV1,
+  type CommandErrorMessage,
+  type CommandEventMessage,
   type CommandId,
   type CommandKind,
   type TaskId,
@@ -20,7 +26,7 @@ import {
   isActionable,
 } from './capabilities';
 
-type TransportSend = (message: unknown) => void;
+type TransportSend = (message: ClientCommandMessage | ClientCommandSubscribeMessage) => void;
 
 let transport: TransportSend | undefined;
 /** Duplicate-click guard: identical assignment to the same unit within this window reuses one command. */
@@ -78,23 +84,13 @@ export function handleSocketClose(): void {
   useCommand.getState().setConnected(false);
 }
 
-export function handleCommandSocketMessage(message: {
-  type?: string;
-  event?: unknown;
-  errors?: unknown;
-  commandId?: unknown;
-}): void {
-  if (message.type === 'command-event') {
+export function handleCommandSocketMessage(message: CommandEventMessage | CommandErrorMessage): void {
+  if (message.type === COMMAND_EVENT_MESSAGE_TYPE) {
     const event = useCommand.getState().applyEvent(message.event);
     if (event?.kind === 'resync-snapshot' || event?.kind === 'resync-delta') flushPendingOutbox();
     return;
   }
-  if (message.type === 'command-error') {
-    const errors = Array.isArray(message.errors)
-      ? message.errors.map((item) => String(item))
-      : ['Invalid command message'];
-    useCommand.getState().applyError(errors, typeof message.commandId === 'string' ? message.commandId : undefined);
-  }
+  useCommand.getState().applyError(message.errors, message.commandId);
 }
 
 /**

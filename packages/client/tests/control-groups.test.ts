@@ -19,7 +19,6 @@ function hero(id: string): HeroSnapshot {
 beforeEach(() => {
   useWorld.setState({
     heroes: { h1: hero('h1'), h2: hero('h2'), h3: hero('h3') },
-    selectedSessionId: undefined,
     selectedSessionIds: [],
     controlGroups: {},
     selectedBuildingId: undefined,
@@ -36,7 +35,7 @@ describe('control groups 1-9', () => {
 
     useWorld.getState().recallControlGroup(1);
     expect(useWorld.getState().selectedSessionIds).toEqual(['h1', 'h2']);
-    expect(useWorld.getState().selectedSessionId).toBe('h1');
+    expect(useWorld.getState().selectedSessionIds[0]).toBe('h1');
   });
 
   it('ignores invalid group numbers and empty selections', () => {

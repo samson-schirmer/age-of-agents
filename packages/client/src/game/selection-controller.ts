@@ -170,23 +170,13 @@ export class SelectionController {
     const rect = this.opts.canvas.getBoundingClientRect();
     const raw = normalizeBox(drag.start.x, drag.start.y, drag.current.x, drag.current.y);
     const box = clampBoxToBounds(raw, rect.width, rect.height);
-    const points = this.selectablePoints();
-    const hits = unitsInBox(points, box);
-    const hitIds: string[] = [];
-    for (const unit of hits) {
-      if (!hitIds.includes(unit.id)) hitIds.push(unit.id);
-    }
+    const hits = unitsInBox(this.selectablePoints(), box).map((unit) => unit.id);
     const state = useWorld.getState();
     if (!drag.shift) {
-      state.setSelection(hitIds);
+      state.setSelection(hits);
       return;
     }
-    const combined: string[] = [];
-    for (const id of [...state.selectedSessionIds, ...hitIds]) {
-      if (!combined.includes(id) && state.heroes[id]) combined.push(id);
-    }
-    if (combined.length === state.selectedSessionIds.length) return;
-    state.setSelection(combined, combined[0]);
+    state.setSelection([...state.selectedSessionIds, ...hits]);
   }
 
   private drawBox(box: BoxRect): void {

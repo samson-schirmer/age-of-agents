@@ -175,6 +175,7 @@ describe('command core over the demo server WebSocket', () => {
       client.messages.find((message) => message.type === 'command-error'),
     'command validation error');
     expect(errorMessage.errors?.length).toBeGreaterThan(0);
+    expect(errorMessage.commandId).toBe('cmd-bad-1');
     expect((await fetchStatus(server.url)).tasks).toHaveLength(0);
 
     const envelope = assignEnvelope('cmd-ws-1', agent.agentId, 'Simulated work over WebSocket');

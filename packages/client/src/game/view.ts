@@ -1,7 +1,7 @@
 import { Application, Container, Graphics, Sprite, TextureStyle } from 'pixi.js';
 import { Viewport } from 'pixi-viewport';
 import type { HeroSnapshot, MissionSnapshot, PeonSnapshot } from '@agent-citadel/shared';
-import { useWorld } from '../store';
+import { primarySessionId, useWorld } from '../store';
 import { resolveBuildingLive, useMapping } from '../mapping-store';
 import type { BuildingDef, BuildingId, ThemeDef } from '../theme/types';
 import { WaypointGraph } from './pathfind';
@@ -286,15 +286,10 @@ export class GameView {
     this.app.ticker.add((ticker) => {
       const dt = ticker.deltaMS / 1000;
       this.elapsed += dt;
-      const selected = useWorld.getState().selectedSessionId;
-      const selectedSet = new Set(useWorld.getState().selectedSessionIds);
-      for (const [id, unit] of this.units) {
-        const on = selectedSet.has(id);
-        unit.setBubbleForced(on);
-        unit.setSelected(on);
-        unit.update(dt);
-      }
-      if (selected && useWorld.getState().autofollow) this.followSelected(selected);
+      const state = useWorld.getState();
+      const selected = primarySessionId(state);
+      this.syncSelectionVisuals((unit) => unit.update(dt));
+      if (selected && state.autofollow) this.followSelected(selected);
       this.wanderIdle();
       this.updateRetiring(dt);
       this.updateBuildingFx(dt);
@@ -340,17 +335,21 @@ export class GameView {
     });
   }
 
-  /** Applies selection changes and redraws once in frozen (eval) mode. */
-  renderFrozen(): void {
-    if (!this.frozen || !this.ready || this.destroyed) return;
-    const selected = useWorld.getState().selectedSessionId;
+  /** Redraws selection rings/bubbles on every unit, then advances each unit once. */
+  private syncSelectionVisuals(update: (unit: Unit) => void): void {
     const selectedSet = new Set(useWorld.getState().selectedSessionIds);
     for (const [id, unit] of this.units) {
       const on = selectedSet.has(id);
       unit.setBubbleForced(on);
       unit.setSelected(on);
-      unit.update(0);
+      update(unit);
     }
+  }
+
+  /** Applies selection changes and redraws once in frozen (eval) mode. */
+  renderFrozen(): void {
+    if (!this.frozen || !this.ready || this.destroyed) return;
+    this.syncSelectionVisuals((unit) => unit.update(0));
     this.app.render();
   }
 
@@ -395,7 +394,7 @@ export class GameView {
     // When autofollow owns THIS unit, followSelected owns position every frame;
     // animate only scale to avoid competing over position (two tickers -> jitter).
     const st = useWorld.getState();
-    if (st.autofollow && st.selectedSessionId === id) {
+    if (st.autofollow && primarySessionId(st) === id) {
       this.viewport.animate({ scale: target, time: 350, ease: 'easeInOutSine' });
       return;
     }

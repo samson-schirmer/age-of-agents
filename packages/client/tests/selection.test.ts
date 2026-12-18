@@ -28,7 +28,6 @@ function resetWorld(): void {
     heroes: {},
     peons: {},
     missions: {},
-    selectedSessionId: undefined,
     selectedSessionIds: [],
     selectedBuildingId: undefined,
     controlGroups: {},
@@ -44,30 +43,30 @@ describe('multi-unit selection store', () => {
     const store = useWorld.getState();
     store.select('h1');
     expect(useWorld.getState().selectedSessionIds).toEqual(['h1']);
-    expect(useWorld.getState().selectedSessionId).toBe('h1');
+    expect(useWorld.getState().selectedSessionIds[0]).toBe('h1');
 
     store.toggleSelect('h2');
     expect(useWorld.getState().selectedSessionIds).toEqual(['h1', 'h2']);
-    expect(useWorld.getState().selectedSessionId).toBe('h2');
+    expect(useWorld.getState().selectedSessionIds[0]).toBe('h1');
 
     store.toggleSelect('h1');
     expect(useWorld.getState().selectedSessionIds).toEqual(['h2']);
-    expect(useWorld.getState().selectedSessionId).toBe('h2');
+    expect(useWorld.getState().selectedSessionIds[0]).toBe('h2');
 
     store.toggleSelect('h2');
     expect(useWorld.getState().selectedSessionIds).toEqual([]);
-    expect(useWorld.getState().selectedSessionId).toBeUndefined();
+    expect(useWorld.getState().selectedSessionIds[0]).toBeUndefined();
   });
 
   it('setSelection dedupes, ignores unknown sessions and clears via clearSelection', () => {
     useWorld.setState({ heroes: { h1: hero('h1'), h2: hero('h2') } });
-    useWorld.getState().setSelection(['h2', 'missing', 'h2', 'h1'], 'h1');
+    useWorld.getState().setSelection(['h2', 'missing', 'h2', 'h1']);
     expect(useWorld.getState().selectedSessionIds).toEqual(['h2', 'h1']);
-    expect(useWorld.getState().selectedSessionId).toBe('h1');
+    expect(useWorld.getState().selectedSessionIds[0]).toBe('h2');
 
     useWorld.getState().clearSelection();
     expect(useWorld.getState().selectedSessionIds).toEqual([]);
-    expect(useWorld.getState().selectedSessionId).toBeUndefined();
+    expect(useWorld.getState().selectedSessionIds[0]).toBeUndefined();
   });
 
   it('selection changes never alter hero execution snapshots', () => {
@@ -89,7 +88,7 @@ describe('multi-unit selection store', () => {
 
     useWorld.getState().apply({ type: 'hero-removed', sessionId: 'h2' });
     expect(useWorld.getState().selectedSessionIds).toEqual(['h1']);
-    expect(useWorld.getState().selectedSessionId).toBe('h1');
+    expect(useWorld.getState().selectedSessionIds[0]).toBe('h1');
     expect(useWorld.getState().controlGroups[1]).toEqual(['h1']);
 
     useWorld.getState().apply({
@@ -101,7 +100,7 @@ describe('multi-unit selection store', () => {
       arsenals: [],
     });
     expect(useWorld.getState().selectedSessionIds).toEqual([]);
-    expect(useWorld.getState().selectedSessionId).toBeUndefined();
+    expect(useWorld.getState().selectedSessionIds[0]).toBeUndefined();
     expect(useWorld.getState().controlGroups).toEqual({});
   });
 });

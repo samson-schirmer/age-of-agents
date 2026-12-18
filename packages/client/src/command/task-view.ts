@@ -76,13 +76,7 @@ function phaseFor(submission: SubmissionRecord | undefined, task: TaskSnapshot |
 }
 
 function phaseTime(task: TaskSnapshot, phase: TaskPhase): number | undefined {
-  if (phase === 'queued') {
-    return task.transitions.find((transition) => transition.to === 'queued')?.at;
-  }
-  if (phase === 'running' || phase === 'completed' || phase === 'failed' || phase === 'cancelled') {
-    return task.transitions.find((transition) => transition.to === phase)?.at;
-  }
-  return undefined;
+  return task.transitions.find((transition) => transition.to === phase)?.at;
 }
 
 function buildSteps(

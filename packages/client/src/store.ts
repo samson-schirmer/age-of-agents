@@ -21,8 +21,7 @@ interface WorldStore {
   transcripts: Record<string, TranscriptLine[]>;
   /** Ephemeral notifications (stack in the top-left corner). */
   notifications: Notification[];
-  selectedSessionId?: string;
-  /** All selected hero session ids (primary = selectedSessionId). */
+  /** All selected hero session ids; the first id is the primary. */
   selectedSessionIds: string[];
   /** Control groups 1-9: ordered hero session ids assigned with Ctrl+digit. */
   controlGroups: Record<number, string[]>;
@@ -49,10 +48,10 @@ interface WorldStore {
   setSimulation(simulation?: SimulationInfo): void;
   select(sessionId?: string): void;
   toggleSelect(sessionId: string): void;
-  setSelection(ids: string[], primary?: string): void;
+  setSelection(ids: string[]): void;
   clearSelection(): void;
-  assignControlGroup(group: number, ids?: string[]): void;
-  recallControlGroup(group: number): void;
+  assignControlGroup(group: number, ids?: string[]): boolean;
+  recallControlGroup(group: number): boolean;
   selectBuilding(buildingId?: string): void;
   setAutofollow(on: boolean): void;
   dismissNotification(id: string): void;
@@ -76,20 +75,21 @@ function dedupeExisting(ids: readonly string[], heroes: Record<string, HeroSnaps
   return out;
 }
 
+export function primarySessionId(state: { selectedSessionIds: readonly string[] }): string | undefined {
+  return state.selectedSessionIds[0];
+}
+
 function normalizeSelection(
-  state: Pick<WorldStore, 'heroes' | 'selectedSessionId' | 'autofollow'>,
+  state: Pick<WorldStore, 'heroes' | 'selectedSessionIds' | 'autofollow'>,
   ids: readonly string[],
-  preferredPrimary?: string,
-): Pick<WorldStore, 'selectedSessionIds' | 'selectedSessionId' | 'autofollow'> {
+): Pick<WorldStore, 'selectedSessionIds' | 'autofollow'> {
   const selectedSessionIds = dedupeExisting(ids, state.heroes);
-  const selectedSessionId =
-    preferredPrimary && selectedSessionIds.includes(preferredPrimary)
-      ? preferredPrimary
-      : selectedSessionIds[selectedSessionIds.length - 1];
+  const sameSingle =
+    selectedSessionIds.length === 1 && selectedSessionIds[0] === primarySessionId(state);
   return {
     selectedSessionIds: selectedSessionIds.length > 0 ? selectedSessionIds : EMPTY_IDS,
-    selectedSessionId,
-    autofollow: selectedSessionId === state.selectedSessionId ? state.autofollow : false,
+    // Autofollow is opt-in per agent: keep it only while the same single unit stays primary.
+    autofollow: sameSingle ? state.autofollow : false,
   };
 }
 
@@ -135,63 +135,62 @@ export const useWorld = create<WorldStore>((set) => ({
   // the already followed unit does not break follow, switching to another does.
   select: (sessionId) =>
     set((s) => ({
-      ...normalizeSelection(s, sessionId ? [sessionId] : [], sessionId),
+      ...normalizeSelection(s, sessionId ? [sessionId] : []),
       selectedBuildingId: undefined,
     })),
   toggleSelect: (sessionId) =>
     set((s) => {
       if (!s.heroes[sessionId]) return s;
-      const current = dedupeExisting(s.selectedSessionIds, s.heroes);
-      if (current.includes(sessionId)) {
-        const remaining = current.filter((id) => id !== sessionId);
-        return {
-          ...normalizeSelection(s, remaining, remaining[remaining.length - 1]),
-          selectedBuildingId: undefined,
-        };
-      }
+      const ids = s.selectedSessionIds.includes(sessionId)
+        ? s.selectedSessionIds.filter((id) => id !== sessionId)
+        : [...s.selectedSessionIds, sessionId];
       return {
-        ...normalizeSelection(s, [...current, sessionId], sessionId),
+        ...normalizeSelection(s, ids),
         selectedBuildingId: undefined,
-        autofollow: false,
       };
     }),
-  setSelection: (ids, primary) =>
-    set((s) => {
-      const preferred = primary && s.heroes[primary]
-        ? primary
-        : ids.find((id) => Boolean(s.heroes[id]));
-      const selection = normalizeSelection(s, ids, preferred);
-      const sameSingle =
-        selection.selectedSessionIds.length === 1 && selection.selectedSessionId === s.selectedSessionId;
-      return {
-        ...selection,
-        selectedBuildingId: undefined,
-        autofollow: sameSingle ? s.autofollow : false,
-      };
-    }),
+  setSelection: (ids) =>
+    set((s) => ({
+      ...normalizeSelection(s, ids),
+      selectedBuildingId: undefined,
+    })),
   clearSelection: () =>
-    set({ selectedSessionIds: EMPTY_IDS, selectedSessionId: undefined, selectedBuildingId: undefined, autofollow: false }),
-  assignControlGroup: (group, ids) =>
+    set({ selectedSessionIds: EMPTY_IDS, selectedBuildingId: undefined, autofollow: false }),
+  assignControlGroup: (group, ids) => {
+    let changed = false;
     set((s) => {
       if (!Number.isInteger(group) || group < 1 || group > 9) return s;
       const members = dedupeExisting(ids ?? s.selectedSessionIds, s.heroes);
       if (members.length === 0) return s;
+      const existing = s.controlGroups[group];
+      if (
+        existing &&
+        existing.length === members.length &&
+        existing.every((id, index) => id === members[index])
+      ) {
+        return s;
+      }
+      changed = true;
       return { controlGroups: { ...s.controlGroups, [group]: members } };
-    }),
-  recallControlGroup: (group) =>
+    });
+    return changed;
+  },
+  recallControlGroup: (group) => {
+    let changed = false;
     set((s) => {
-      const members = dedupeExisting(s.controlGroups[group] ?? [], s.heroes);
-      if (members.length === 0) return s;
+      const selection = normalizeSelection(s, s.controlGroups[group] ?? []);
+      if (selection.selectedSessionIds.length === 0) return s;
+      changed = true;
       return {
-        ...normalizeSelection(s, members, members[0]),
+        ...selection,
         selectedBuildingId: undefined,
-        autofollow: false,
       };
-    }),
+    });
+    return changed;
+  },
   selectBuilding: (selectedBuildingId) =>
     set({
       selectedBuildingId,
-      selectedSessionId: undefined,
       selectedSessionIds: EMPTY_IDS,
       autofollow: false,
     }),
@@ -222,7 +221,7 @@ export const useWorld = create<WorldStore>((set) => ({
             arsenal: Object.fromEntries((event.arsenals ?? []).map((a) => [a.projectDir, a])),
             pending: {},
             openQuestionId: undefined,
-            ...normalizeSelection({ ...state, heroes }, state.selectedSessionIds, state.selectedSessionId),
+            ...normalizeSelection({ ...state, heroes }, state.selectedSessionIds),
             controlGroups: pruneGroups(state.controlGroups, heroes),
           };
         }
@@ -244,7 +243,7 @@ export const useWorld = create<WorldStore>((set) => ({
           return {
             heroes,
             pending,
-            ...normalizeSelection({ ...state, heroes }, state.selectedSessionIds, state.selectedSessionId),
+            ...normalizeSelection({ ...state, heroes }, state.selectedSessionIds),
             controlGroups: pruneGroups(state.controlGroups, heroes),
           };
         }

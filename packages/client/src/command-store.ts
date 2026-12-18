@@ -74,8 +74,9 @@ export function createInitialCommandState(): CommandStateData {
 }
 
 function trimSubmissions(submissions: Record<string, SubmissionRecord>): Record<string, SubmissionRecord> {
-  const entries = Object.values(submissions).sort((a, b) => a.createdAt - b.createdAt || a.commandId.localeCompare(b.commandId));
+  const entries = Object.values(submissions);
   if (entries.length <= MAX_SUBMISSIONS) return submissions;
+  entries.sort((a, b) => a.createdAt - b.createdAt || a.commandId.localeCompare(b.commandId));
   const recent = new Set(entries.slice(-MAX_SUBMISSIONS));
   return Object.fromEntries(
     entries

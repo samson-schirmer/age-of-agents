@@ -18,7 +18,6 @@ function hero(sessionId: string): HeroSnapshot {
 beforeEach(() => {
   useWorld.setState({
     autofollow: false,
-    selectedSessionId: undefined,
     selectedSessionIds: [],
     selectedBuildingId: undefined,
     heroes: { 'hero-1': hero('hero-1'), 'hero-2': hero('hero-2') },
@@ -40,7 +39,7 @@ describe('autofollow in store', () => {
     useWorld.getState().setAutofollow(true);
     useWorld.getState().select('hero-2');
     expect(useWorld.getState().autofollow).toBe(false);
-    expect(useWorld.getState().selectedSessionId).toBe('hero-2');
+    expect(useWorld.getState().selectedSessionIds[0]).toBe('hero-2');
   });
 
   it('clicking the SAME followed unit again does NOT break autofollow', () => {
@@ -68,7 +67,7 @@ describe('autofollow in store', () => {
     useWorld.getState().select('hero-1');
     useWorld.getState().setAutofollow(true);
     useWorld.getState().apply({ type: 'hero-removed', sessionId: 'hero-1' });
-    expect(useWorld.getState().selectedSessionId).toBeUndefined();
+    expect(useWorld.getState().selectedSessionIds[0]).toBeUndefined();
     expect(useWorld.getState().autofollow).toBe(false);
   });
 
@@ -76,7 +75,7 @@ describe('autofollow in store', () => {
     useWorld.getState().select('hero-1');
     useWorld.getState().setAutofollow(true);
     useWorld.getState().apply({ type: 'hero-removed', sessionId: 'hero-2' });
-    expect(useWorld.getState().selectedSessionId).toBe('hero-1');
+    expect(useWorld.getState().selectedSessionIds[0]).toBe('hero-1');
     expect(useWorld.getState().autofollow).toBe(true);
   });
 });

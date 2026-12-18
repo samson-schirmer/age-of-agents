@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { resolveBuilding, type BuildingId, type HeroStateKind, type TranscriptLine } from '@agent-citadel/shared';
-import { useWorld } from '../store';
+import { primarySessionId, useWorld } from '../store';
 import { useMapping } from '../mapping-store';
 import { useModels } from '../model-store';
 import { resolveSprite, resolveContextWindow } from '../theme/models';
@@ -57,7 +57,7 @@ const BUILDING_EMOJI: Record<BuildingId, string> = {
 
 /** Selected session panel: pawn card (state, stats, task, recent actions) + transcript. */
 export function SidePanel() {
-  const selected = useWorld((s) => s.selectedSessionId);
+  const selected = useWorld((s) => primarySessionId(s));
   const hero = useWorld((s) => (selected ? s.heroes[selected] : undefined));
   const isSdk = useWorld((s) => (selected ? !!s.sdkSessionIds[selected] : false));
   const peonsMap = useWorld((s) => s.peons);

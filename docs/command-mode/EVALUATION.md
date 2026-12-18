@@ -247,7 +247,7 @@ No real provider adapter, metered run or network call was added; demo runs use t
 - `npm test`: exit 0, 100 files / 646 tests passed (server 63 files / 413 tests; client 37 files / 233
   tests). New tests: 3 files / 32 tests.
 - Root `npm run build`: exit 0. Server workspace `tsc` still fails only on the pre-existing `TS7006` at
-  `packages/server/src/server.ts:304` (line moved by added server wiring; not introduced here).
+  `packages/server/src/server.ts:311` (line moved by added server wiring; not introduced here).
 - New command-core tests were run ten times in a row with no retries and mutation-checked against deliberately
   broken gateway/validator behavior; logs are kept in the task evidence folder.
 
@@ -265,11 +265,13 @@ watchers, pending-question/permission flows, loopback-only binding and session-t
   summary chips and portrait highlights show for every selected unit, Clear selection/Escape/empty-terrain
   clicks clear them, and selection never mutates hero execution snapshots. Left drag draws a DOM selection
   box and selects units across wheel/button zoom and middle/right camera pan, including multiple heroes in
-  one box; box drags suppress building taps.
+  one box; box drags suppress building taps. Shift-click and shift-box both extend the ordered
+  `selectedSessionIds` list with the first id as primary.
 - Ctrl+1–9 assigns the current selection to control groups, 1–9 recalls them, and editable fields
-  (`input`, `textarea`, `select`, `contenteditable`, textbox/combobox roles) ignore game shortcuts and
-  keep default browser handling; outside editable targets Ctrl+1–9/1–9 intentionally preventDefault
-  browser tab-number shortcuts while the game view is active.
+  (`input`, `textarea`, `select`, `contenteditable`, textbox/combobox roles) and focus inside a
+  `[role=dialog]` ignore game shortcuts and keep default browser handling; Ctrl+1–9, 1–9 and Escape
+  call `preventDefault` only when the action changes selection or control groups, otherwise leaving
+  browser shortcuts untouched.
 - Contextual command panel labels `managed` (real), `demo-only` (simulated), `observed` and
   `unsupported` capabilities from server provider descriptors; observation-only units disable assignment
   and show no simulation label.
@@ -287,9 +289,9 @@ watchers, pending-question/permission flows, loopback-only binding and session-t
 
 ### Tests and evidence
 
-- `npm test`: exit 0; server 65 files / 417 tests, client 41 files / 263 tests (106 files / 680 tests).
-  New test files: `packages/client/tests/{selection,control-groups,command-store,command-capabilities}.test.ts`
-  (30 tests) and `packages/server/test/{command-cli-args,command-resync-world}.test.ts` (4 tests);
+- `npm test`: exit 0; server 65 files / 417 tests, client 42 files / 265 tests (107 files / 682 tests).
+  New test files: `packages/client/tests/{selection,control-groups,command-store,command-capabilities,selection-controller}.test.ts`
+  (32 tests) and `packages/server/test/{command-cli-args,command-resync-world}.test.ts` (4 tests);
   `command-contracts.test.ts` extends resync-request validation for the optional `worldId`.
 - Repeated rounds: edited/new unit tests ran 10 rounds in a row with no retries (client 4 files / 30
   tests, server 3 files / 11 tests; 10/10 rounds passed). New RTS selection/command E2E specs (11 tests)
@@ -329,7 +331,7 @@ watchers, pending-question/permission flows, loopback-only binding and session-t
   100 agents 14.24 FPS / 133.3 ms / 127 ms; 500 agents 11.3 FPS / 133.4 ms / lag p95 1466 ms with 4423
   backlog; peak server RSS 96.2 / 142.4 / 355.2 MB. The same absolute targets remain missed.
 - Root `npm run build`: exit 0 (client typecheck + Vite 848 modules, esbuild server bundle). The server
-  workspace `tsc` still fails only on the pre-existing `TS7006` at `packages/server/src/server.ts:304`;
+  workspace `tsc` still fails only on the pre-existing `TS7006` at `packages/server/src/server.ts:311`;
   `evidence/server-typecheck.log`.
 - Full unit log `evidence/unit-tests.log`; full E2E log `evidence/full-e2e.log`; repeat logs
   `evidence/unit-repeats-10x.log`, `evidence/rts-e2e-repeats-10x.log`, `evidence/visual-repeats-10x.log`.

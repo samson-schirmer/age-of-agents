@@ -29,7 +29,7 @@ the upstream package names and workspace layout for now.
 
 Typecheck: `npm run build -w @agent-citadel/client` and `npm run build -w @agent-citadel/shared` pass.
 `npm run build -w @agent-citadel/server` (its own `tsc --noEmit`) currently fails on a pre-existing upstream
-error, `TS7006` at `packages/server/src/server.ts:304`; the root `npm run build` does not run server `tsc`
+error, `TS7006` at `packages/server/src/server.ts:311`; the root `npm run build` does not run server `tsc`
 and passes. Recorded as a baseline defect in `docs/command-mode/EVALUATION.md`.
 
 ## Layout

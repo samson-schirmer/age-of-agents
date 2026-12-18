@@ -18,6 +18,15 @@ export function isEditableTarget(target: EditableLike | null | undefined): boole
   return editable === 'true' || editable === '' || editable === 'plaintext-only';
 }
 
+export interface ClosestLike {
+  closest?: (selector: string) => unknown;
+}
+
+/** True when keyboard focus sits inside a modal dialog (e.g. a pending question). */
+export function isDialogTarget(target: ClosestLike | null | undefined): boolean {
+  return Boolean(target?.closest?.('[role="dialog"]'));
+}
+
 export interface ShortcutInput {
   key: string;
   code?: string;
@@ -42,10 +51,10 @@ function digitFrom(input: { key: string; code?: string }): number | undefined {
 }
 
 /**
- * Control-group and selection shortcuts. Editable targets and Alt/Meta combos
- * are ignored so typing and OS shortcuts keep working; outside editable
- * targets the game claims Ctrl+1-9/1-9/Escape with preventDefault, taking
- * browser tab-number shortcuts while the game view is focused.
+ * Control-group and selection shortcuts. Editable targets, dialogs and
+ * Alt/Meta combos are ignored so typing and OS shortcuts keep working;
+ * Ctrl+1-9, 1-9 and Escape are claimed only when the selection action changes
+ * something.
  */
 export function resolveShortcut(input: ShortcutInput): ShortcutAction {
   if (input.editable) return null;
@@ -64,6 +73,7 @@ export function resolveShortcut(input: ShortcutInput): ShortcutAction {
 export function installGlobalShortcuts(): () => void {
   const onKeyDown = (event: KeyboardEvent): void => {
     if (event.repeat) return;
+    if (isDialogTarget(document.activeElement as ClosestLike | null)) return;
     const editable =
       isEditableTarget(event.target as EditableLike | null) ||
       isEditableTarget(document.activeElement as EditableLike | null);
@@ -79,13 +89,11 @@ export function installGlobalShortcuts(): () => void {
     if (!action) return;
     const world = useWorld.getState();
     if (action.kind === 'assign-group') {
-      event.preventDefault();
-      world.assignControlGroup(action.group);
+      if (world.assignControlGroup(action.group)) event.preventDefault();
       return;
     }
     if (action.kind === 'recall-group') {
-      event.preventDefault();
-      world.recallControlGroup(action.group);
+      if (world.recallControlGroup(action.group)) event.preventDefault();
       return;
     }
     const hasSelection = world.selectedSessionIds.length > 0 || world.selectedBuildingId !== undefined;

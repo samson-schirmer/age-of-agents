@@ -1,5 +1,5 @@
 import { getClientSimMetrics, resetSimMetrics, type ClientSimMetrics } from './sim-metrics';
-import { useWorld } from './store';
+import { primarySessionId, useWorld } from './store';
 import { useSettings } from './settings';
 import { getGameView } from './game/view';
 import type { AgentIdentity, CommandStateSnapshot, ProviderDescriptor, SimulationInfo, TaskSnapshot } from '@agent-citadel/shared';
@@ -79,6 +79,7 @@ export function installEvalHook(): void {
     metrics: () => {
       const world = useWorld.getState();
       const view = getGameView();
+      const selected = primarySessionId(world);
       return {
         ...getClientSimMetrics(),
         connected: world.connected,
@@ -86,10 +87,10 @@ export function installEvalHook(): void {
         heroes: Object.keys(world.heroes).length,
         peons: Object.keys(world.peons).length,
         missions: Object.keys(world.missions).length,
-        selectedSessionId: world.selectedSessionId,
+        selectedSessionId: selected,
         selectedCount: world.selectedSessionIds.length,
-        selectedTitle: world.selectedSessionId ? world.heroes[world.selectedSessionId]?.title : undefined,
-        selectedState: world.selectedSessionId ? world.heroes[world.selectedSessionId]?.state : undefined,
+        selectedTitle: selected ? world.heroes[selected]?.title : undefined,
+        selectedState: selected ? world.heroes[selected]?.state : undefined,
         selectedBuildingId: world.selectedBuildingId,
         themeId: useSettings.getState().themeId,
         sceneReady: view?.isReady() ?? false,
@@ -103,7 +104,7 @@ export function installEvalHook(): void {
       const world = useWorld.getState();
       return {
         selectedSessionIds: [...world.selectedSessionIds],
-        selectedSessionId: world.selectedSessionId,
+        selectedSessionId: primarySessionId(world),
         selectionRingIds: getGameView()?.selectionRingIds() ?? [],
         controlGroups: world.controlGroups,
       };

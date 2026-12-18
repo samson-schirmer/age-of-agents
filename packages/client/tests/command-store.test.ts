@@ -162,7 +162,6 @@ function setupWorld(): void {
       },
     },
     selectedSessionIds: [SESSION],
-    selectedSessionId: SESSION,
     controlGroups: {},
     selectedBuildingId: undefined,
     autofollow: false,
@@ -293,6 +292,27 @@ describe('command submission lifecycle from server events', () => {
     expect(sentCommands(sent)).toHaveLength(1);
   });
 
+  it('drops a server-rejected command from the outbox so resync does not resend it', () => {
+    const sent = connectFake();
+    const commandId = assignTaskToSelection('Rejected envelope').commandIds[0]!;
+    expect(sentCommands(sent)).toHaveLength(1);
+
+    handleCommandSocketMessage({
+      type: 'command-error',
+      errors: ['command.v: unsupported schema'],
+      commandId,
+    });
+    const submission = useCommand.getState().submissions[commandId];
+    expect(submission.transportPending).toBe(false);
+    expect(submission.rejectionCode).toBe('provider-error');
+    expect(submission.rejectedReason).toBe('command.v: unsupported schema');
+
+    const reconnectMessages: unknown[] = [];
+    handleSocketOpen((message) => reconnectMessages.push(message));
+    handleCommandSocketMessage({ type: 'command-event', event: snapshotEvent({ revision: 2, seq: 2 }) });
+    expect(reconnectMessages.filter((msg) => (msg as { type?: string }).type === 'command')).toHaveLength(0);
+  });
+
   it('skips observed units instead of fabricating executable commands', () => {
     handleSocketOpen(() => {});
     handleCommandSocketMessage({
@@ -384,7 +404,10 @@ describe('reconnect reconciliation and duplicate protection', () => {
 
   it('rejects an invalid command event at the client trust boundary', () => {
     connectFake();
-    handleCommandSocketMessage({ type: 'command-event', event: { kind: 'task-state', v: 99 } });
+    handleCommandSocketMessage({
+      type: 'command-event',
+      event: { kind: 'task-state', v: 99 } as never,
+    });
     expect(useCommand.getState().errors).toHaveLength(1);
     expect(useCommand.getState().errors[0].errors[0]).toMatch(/Invalid command event/);
   });

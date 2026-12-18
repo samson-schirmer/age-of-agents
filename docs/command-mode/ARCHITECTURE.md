@@ -96,7 +96,8 @@ unsupported capabilities. Demo and real execution stay visibly distinct.
   (append-only JSONL journal) and `MemoryTelemetrySink`/`CompositeTelemetrySink`.
 - WebSocket command mode is opt-in: a client sends `command-subscribe` or `command-resync` (optionally with
   `sinceRevision`) to receive `{ type: 'command-event', event }` resync snapshots/deltas and live receipts/task
-  states; `command` carries a v1 envelope and invalid input returns `{ type: 'command-error', errors }`.
+  states; `command` carries a v1 envelope and invalid input returns `{ type: 'command-error', errors }`
+  (plus the offending `commandId` when extractable, so the client clears that pending submission).
   Observation clients that only use `resync` and `answer` keep the unchanged GameEvent stream.
   `GET /command/status` exposes the same state snapshot, current execution mode and telemetry counts.
 - Demo mode registers the demo provider adapter and maps simulator sessions (`sim-agent-N`) to demo agent ids.
@@ -122,15 +123,15 @@ server orchestration; client depends on shared contracts and a renderer-independ
   selection, so the viewport's drag plugin is restricted to middle/right buttons; wheel zoom is unchanged.
   Clicks hit-test nearest live unit screen points (peons map to their parent session), shift-click toggles
   membership, empty terrain/`Escape`/Clear selection clears indicators and summaries. Selection lives in
-  `useWorld` (`selectedSessionIds`, primary `selectedSessionId`, `controlGroups`) and is pruned on snapshot
-  and `hero-removed`; execution snapshots/commands never change selection.
+  `useWorld` (`selectedSessionIds` with the first id as primary, and `controlGroups`) and is pruned on
+  snapshot and `hero-removed`; execution snapshots/commands never change selection.
 - **Control groups and shortcuts**: `packages/client/src/shortcuts.ts` maps Ctrl+1–9 (ignoring Meta/Alt/Shift
-  combinations) to assign the current selection and 1–9 to recall a group, outside editable targets and
-  without hijacking browser shortcuts inside text inputs. Outside editable targets `Ctrl+1–9` and
-  `1–9` call `preventDefault`, intentionally claiming browser tab-number shortcuts while the game view
-  has focus; inside editable targets game shortcuts are ignored so browser/text behavior stays default.
-  Editable elements (`input`, `textarea`, `select`, `contenteditable`, `role=textbox/combobox`) ignore
-  game shortcuts; Escape clears selection.
+  combinations) to assign the current selection and 1–9 to recall a group, outside editable targets,
+  dialogs and without hijacking browser shortcuts inside text inputs. The store returns whether an
+  assignment or recall changed something, and `preventDefault` is called only then (and for Escape only
+  when a selection exists), so inactive shortcuts stay available to the browser. Editable elements
+  (`input`, `textarea`, `select`, `contenteditable`, `role=textbox/combobox`) and focus inside a
+  `[role=dialog]` ignore game shortcuts; Escape clears selection when no dialog owns the key.
 - **Command capability panel**: `packages/client/src/command/capabilities.ts` derives categories from the
   server's agent and provider descriptors: `managed` (`real`), `demo-only` (`simulated`), `observed`
   (observation-only) and `unsupported` (unknown provider or missing action). `CommandPanel.tsx` shows
@@ -139,7 +140,9 @@ server orchestration; client depends on shared contracts and a renderer-independ
   banner.
 - **Command ledger and transport**: `command-store.ts` keeps a bounded client-side ledger keyed by
   `commandId` from validated `command-event` messages (receipts, task states, agent registrations,
-  resync snapshots/deltas) with errors bounded separately. `command-client.ts` subscribes on socket open,
+  resync snapshots/deltas) with errors bounded separately; command socket messages are narrowed with
+  the shared contract constants and a `command-error` carrying a `commandId` drops that submission from
+  the pending outbox. `command-client.ts` subscribes on socket open,
   sends versioned envelopes, debounces identical quick clicks (300 ms) and reuses pending identical
   assignments; no terminal state is invented. Reconnect sends `sinceRevision` with the last `worldId`;
   the server only serves a delta when the world matches, otherwise a full snapshot (a restarted server is

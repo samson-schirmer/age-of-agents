@@ -7,10 +7,12 @@ import {
   DEMO_PROVIDER_ID,
   WS_PATH,
   asWorldId,
+  isCommandId,
   observationProviderId,
   validateClientCommandMessage,
   validateResyncRequest,
   type CommandEventV1,
+  type CommandId,
   type GameEvent,
   type HeroSnapshot,
   type PendingQuestion,
@@ -151,13 +153,18 @@ export async function startServer(opts: StartServerOptions): Promise<RunningServ
       app.log.warn({ err }, 'command WS send failed — skipping this client');
     }
   };
-  const sendCommandError = (socket: WebSocket, errors: string[]): void => {
+  const sendCommandError = (socket: WebSocket, errors: string[], commandId?: CommandId): void => {
     if (socket.readyState !== WebSocket.OPEN) return;
     try {
-      socket.send(JSON.stringify({ type: COMMAND_ERROR_MESSAGE_TYPE, errors }));
+      socket.send(JSON.stringify({ type: COMMAND_ERROR_MESSAGE_TYPE, errors, ...(commandId ? { commandId } : {}) }));
     } catch (err) {
       app.log.warn({ err }, 'command error WS send failed — skipping this client');
     }
+  };
+  const commandIdOf = (value: unknown): CommandId | undefined => {
+    if (typeof value !== 'object' || value === null) return undefined;
+    const commandId = (value as { commandId?: unknown }).commandId;
+    return isCommandId(commandId) ? commandId : undefined;
   };
 
   app.get('/command/status', async () => ({
@@ -352,7 +359,7 @@ export async function startServer(opts: StartServerOptions): Promise<RunningServ
         } else if (msg.type === 'command') {
           const check = validateClientCommandMessage(msg);
           if (!check.ok) {
-            sendCommandError(socket, check.errors);
+            sendCommandError(socket, check.errors, commandIdOf(msg.command));
           } else {
             // Sending a command opts the socket into command broadcasts so later
             // completion events reach it without a separate subscribe message.
@@ -364,7 +371,7 @@ export async function startServer(opts: StartServerOptions): Promise<RunningServ
             } finally {
               activeCommandRequester = undefined;
             }
-            if (!result.ok) sendCommandError(socket, result.errors ?? ['invalid command']);
+            if (!result.ok) sendCommandError(socket, result.errors ?? ['invalid command'], check.value.commandId);
             for (const event of result.events) sendCommandEvent(socket, event);
           }
         } else if (msg.type === 'resync') {

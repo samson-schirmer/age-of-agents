@@ -176,7 +176,7 @@
     ]
   },
   "defects": [
-    "TS7006 server typecheck failure at packages/server/src/server.ts:304",
+    "TS7006 server typecheck failure at packages/server/src/server.ts:311",
     "Lockfile version drift 0.8.0 vs 0.8.1 (resolved in this fork; upstream issue #15)",
     "npm audit: 30 vulnerabilities (8 moderate, 16 high, 6 critical)",
     "Upstream issue #13 loopback token trust limitation (preserved, not fixed)",
@@ -321,7 +321,7 @@
       "docs/command-mode/baselines/screenshots/demo-scifi-selected.png"
     ],
     "preExistingDefectsRemaining": [
-      "server tsc TS7006 packages/server/src/server.ts:304",
+      "server tsc TS7006 packages/server/src/server.ts:311",
       "30 npm audit findings",
       "upstream #13 loopback token trust",
       "favicon 404",

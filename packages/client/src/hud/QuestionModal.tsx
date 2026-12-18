@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import type { PendingQuestion } from '@agent-citadel/shared';
 import { useWorld } from '../store';
 import { useUi } from '../i18n';
@@ -11,10 +11,12 @@ export function QuestionModal() {
   const heroes = useWorld((s) => s.heroes);
   const t = useUi();
   const close = () => useWorld.getState().openQuestion(undefined);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const q: PendingQuestion | undefined = openId ? pending[openId] : undefined;
 
   useEffect(() => {
     if (!q) return;
+    dialogRef.current?.focus();
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -26,7 +28,7 @@ export function QuestionModal() {
 
   return (
     <div onClick={close} style={{ position: 'fixed', inset: 0, background: '#000a', display: 'grid', placeItems: 'center', zIndex: 100 }}>
-      <div onClick={(e) => e.stopPropagation()} className="hud-panel" style={{ width: 520, maxWidth: '92vw', padding: 20, display: 'flex', flexDirection: 'column', gap: 14, boxShadow: '0 0 0 2px #ef9f27, 0 12px 40px #000a' }}>
+      <div ref={dialogRef} role="dialog" aria-modal="true" tabIndex={-1} onClick={(e) => e.stopPropagation()} className="hud-panel" style={{ width: 520, maxWidth: '92vw', padding: 20, display: 'flex', flexDirection: 'column', gap: 14, boxShadow: '0 0 0 2px #ef9f27, 0 12px 40px #000a' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <span style={{ fontSize: 22 }}>📣</span>
           <div style={{ flex: 1 }}>

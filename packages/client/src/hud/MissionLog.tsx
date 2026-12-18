@@ -1,5 +1,5 @@
 import type { HeroSnapshot } from '@agent-citadel/shared';
-import { useWorld } from '../store';
+import { primarySessionId, useWorld } from '../store';
 import { useSettings } from '../settings';
 import { useUi } from '../i18n';
 import { clip } from '../util';
@@ -17,7 +17,7 @@ function metaLine(hero: HeroSnapshot | undefined, sessionId: string): string {
 export function MissionLog() {
   const missions = useWorld((s) => s.missions);
   const heroes = useWorld((s) => s.heroes);
-  const selected = useWorld((s) => s.selectedSessionId);
+  const selected = useWorld((s) => primarySessionId(s));
   const selectedBuilding = useWorld((s) => s.selectedBuildingId);
   const collapsed = useSettings((s) => s.missionsCollapsed);
   const setCollapsed = useSettings((s) => s.setMissionsCollapsed);

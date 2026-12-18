@@ -3,7 +3,13 @@ import { isSimulatedExecution } from '@agent-citadel/shared';
 import { useWorld } from '../store';
 import { useCommand } from '../command-store';
 import { assignTaskToSelection, cancelTaskCommand, retryTaskCommand } from '../command/command-client';
-import { buildTaskViews, type TaskPhase, type TaskView } from '../command/task-view';
+import {
+  buildTaskViews,
+  cancelAllowed,
+  retryAllowed,
+  type TaskPhase,
+  type TaskView,
+} from '../command/task-view';
 import { describeAgentCapability, isActionable, type CapabilityCategory } from '../command/capabilities';
 import { useUi, type UiStrings } from '../i18n';
 
@@ -228,7 +234,7 @@ function TaskRow({ view, t, connected }: { view: TaskView; t: UiStrings; connect
   const agentTitle = useWorld((s) => (view.sessionId ? s.heroes[view.sessionId]?.title : undefined)) ?? view.agentId ?? '';
   const action = view.action;
   const actionTaskId = view.taskId;
-  const actionable = isActionable(view.actionCapability);
+  const actionable = action === 'cancel' ? cancelAllowed(view) : action === 'retry' ? retryAllowed(view) : false;
   const actionLabel = action === 'cancel' ? t.commandCancel : t.commandRetry;
   return (
     <div
