@@ -1,9 +1,28 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { useWorld } from '../src/store';
-import type { ProjectArsenal, TranscriptLine } from '@agent-citadel/shared';
+import type { HeroSnapshot, ProjectArsenal, TranscriptLine } from '@agent-citadel/shared';
+
+function hero(sessionId: string): HeroSnapshot {
+  return {
+    sessionId,
+    title: `Hero ${sessionId}`,
+    projectDir: '/proj',
+    teamColor: 0,
+    state: 'idle',
+    tokens: { input: 0, output: 0 },
+    startedAt: '2026-12-18T00:00:00.000Z',
+    lastActivityAt: '2026-12-18T00:00:00.000Z',
+  };
+}
 
 beforeEach(() => {
-  useWorld.setState({ autofollow: false, selectedSessionId: undefined, selectedBuildingId: undefined, heroes: {} });
+  useWorld.setState({
+    autofollow: false,
+    selectedSessionId: undefined,
+    selectedSessionIds: [],
+    selectedBuildingId: undefined,
+    heroes: { 'hero-1': hero('hero-1'), 'hero-2': hero('hero-2') },
+  });
 });
 
 describe('autofollow in store', () => {

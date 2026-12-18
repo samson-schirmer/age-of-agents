@@ -1,4 +1,5 @@
-import { SERVER_PORT, type RunId, type TaskSnapshot } from '@agent-citadel/shared';
+import { SERVER_PORT } from '@agent-citadel/shared';
+import type { DemoProviderOptions } from './commands/demo-provider.js';
 import { SIM_AGENT_PRESETS, SIM_SCENARIOS, type SimConfig, type SimScenario } from './simulator/types.js';
 
 /**
@@ -116,10 +117,7 @@ export function simConfigFromCli(opts: CliOptions): Partial<SimConfig> | undefin
   return { ...(opts.sim ?? {}) };
 }
 
-export interface CliCommandConfig {
-  runMs?: number | ((task: TaskSnapshot, runId: RunId) => number);
-  outcome?: (task: TaskSnapshot, runId: RunId) => 'success' | 'failure';
-}
+export type CliCommandConfig = Pick<DemoProviderOptions, 'runMs' | 'outcome'>;
 
 /** Demo command-core overrides assembled from CLI flags (undefined keeps server defaults). */
 export function commandConfigFromCli(opts: CliOptions): CliCommandConfig | undefined {

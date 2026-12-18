@@ -76,20 +76,12 @@ export function createInitialCommandState(): CommandStateData {
 function trimSubmissions(submissions: Record<string, SubmissionRecord>): Record<string, SubmissionRecord> {
   const entries = Object.values(submissions).sort((a, b) => a.createdAt - b.createdAt || a.commandId.localeCompare(b.commandId));
   if (entries.length <= MAX_SUBMISSIONS) return submissions;
-  const keep = new Set<string>();
-  for (const entry of entries.slice(0, entries.length - MAX_SUBMISSIONS)) {
-    if (entry.transportPending) keep.add(entry.commandId);
-  }
-  const recent = entries.slice(-MAX_SUBMISSIONS);
-  const next: Record<string, SubmissionRecord> = {};
-  for (const entry of entries) {
-    if (recent.includes(entry) || entry.transportPending) next[entry.commandId] = entry;
-  }
-  for (const id of keep) {
-    const entry = entries.find((item) => item.commandId === id);
-    if (entry) next[id] = entry;
-  }
-  return next;
+  const recent = new Set(entries.slice(-MAX_SUBMISSIONS));
+  return Object.fromEntries(
+    entries
+      .filter((entry) => recent.has(entry) || entry.transportPending)
+      .map((entry) => [entry.commandId, entry]),
+  );
 }
 
 function withSubmission(
@@ -120,17 +112,21 @@ export function recordSubmissionInState(data: CommandStateData, submission: Subm
   return { ...data, submissions };
 }
 
+export function taskReferencesCommand(task: TaskSnapshot, commandId: CommandId): boolean {
+  return (
+    task.createdByCommandId === commandId ||
+    task.lastCommandId === commandId ||
+    task.transitions.some((transition) => transition.commandId === commandId)
+  );
+}
+
 function reconcileSubmissionForTask(
   submissions: Record<string, SubmissionRecord>,
   task: TaskSnapshot,
 ): Record<string, SubmissionRecord> {
   let next = submissions;
   for (const submission of Object.values(next)) {
-    const matches =
-      task.createdByCommandId === submission.commandId ||
-      task.lastCommandId === submission.commandId ||
-      task.transitions.some((transition) => transition.commandId === submission.commandId);
-    if (!matches) continue;
+    if (!taskReferencesCommand(task, submission.commandId)) continue;
     if (!submission.transportPending && submission.taskId === task.taskId && submission.runId === task.runId) continue;
     next = withSubmission(next, submission.commandId, {
       transportPending: false,
@@ -242,7 +238,7 @@ interface CommandStore extends CommandStateData {
   reset(): void;
 }
 
-export const useCommand = create<CommandStore>((set, get) => ({
+export const useCommand = create<CommandStore>((set) => ({
   ...createInitialCommandState(),
   setConnected: (connected) => set({ connected }),
   enqueueSubmission: (submission) =>
@@ -279,13 +275,4 @@ export function pendingOutbox(data: CommandStateData): SubmissionRecord[] {
   return Object.values(data.submissions)
     .filter((sub) => sub.transportPending)
     .sort((a, b) => a.createdAt - b.createdAt || a.commandId.localeCompare(b.commandId));
-}
-
-export function isCommandStoreEmpty(): boolean {
-  const state = getCommandState();
-  return Object.keys(state.tasks).length === 0 && Object.keys(state.submissions).length === 0;
-}
-
-function getCommandState(): CommandStateData {
-  return useCommand.getState();
 }

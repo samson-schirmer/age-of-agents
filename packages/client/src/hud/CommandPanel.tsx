@@ -1,9 +1,10 @@
 import { useMemo, useState, type FormEvent } from 'react';
+import { isSimulatedExecution } from '@agent-citadel/shared';
 import { useWorld } from '../store';
 import { useCommand } from '../command-store';
 import { assignTaskToSelection, cancelTaskCommand, retryTaskCommand } from '../command/command-client';
-import { buildTaskViews, cancelAllowed, retryAllowed, type TaskPhase, type TaskView } from '../command/task-view';
-import { describeAgentCapability, type CapabilityCategory } from '../command/capabilities';
+import { buildTaskViews, type TaskPhase, type TaskView } from '../command/task-view';
+import { describeAgentCapability, isActionable, type CapabilityCategory } from '../command/capabilities';
 import { useUi, type UiStrings } from '../i18n';
 
 function capabilityLabel(category: CapabilityCategory, t: UiStrings): string {
@@ -53,10 +54,6 @@ function phaseLabel(phase: TaskPhase, t: UiStrings): string {
   }
 }
 
-function supportsActive(category: CapabilityCategory): boolean {
-  return category === 'managed' || category === 'demo-only';
-}
-
 /** Contextual command panel for the current selection (hidden when nothing is selected). */
 export function CommandPanel() {
   const selectedIds = useWorld((s) => s.selectedSessionIds);
@@ -78,14 +75,14 @@ export function CommandPanel() {
 
   const capabilities = selectedIds.map((id) => describeAgentCapability(id, agents, providers));
   const taskViews = useMemo(
-    () => buildTaskViews(selectedIds, { agents, providers, tasks, submissions, errors, connected, revision: 0, seq: 0 }),
-    [selectedIds, agents, providers, tasks, submissions, errors, connected],
+    () => buildTaskViews(selectedIds, { agents, providers, tasks, submissions }),
+    [selectedIds, agents, providers, tasks, submissions],
   );
 
   if (selectedIds.length === 0 || selectedHeroes.length === 0) return null;
 
   const categories = [...new Set(capabilities.map((cap) => cap.category))];
-  const assignable = capabilities.filter((cap) => supportsActive(cap.actionState['assign-task']));
+  const assignable = capabilities.filter((cap) => isActionable(cap.actionState['assign-task']));
   const hasSimulated = capabilities.some((cap) => cap.category === 'demo-only');
   const hasObserved = capabilities.some((cap) => cap.category === 'observed');
   const hasManaged = capabilities.some((cap) => cap.category === 'managed');
@@ -228,9 +225,11 @@ export function CommandPanel() {
 }
 
 function TaskRow({ view, t, connected }: { view: TaskView; t: UiStrings; connected: boolean }) {
-  const canCancel = cancelAllowed(view);
-  const canRetry = retryAllowed(view);
   const agentTitle = useWorld((s) => (view.sessionId ? s.heroes[view.sessionId]?.title : undefined)) ?? view.agentId ?? '';
+  const action = view.action;
+  const actionTaskId = view.taskId;
+  const actionable = isActionable(view.actionCapability);
+  const actionLabel = action === 'cancel' ? t.commandCancel : t.commandRetry;
   return (
     <div
       className={`command-task command-task--${view.phase}`}
@@ -246,7 +245,7 @@ function TaskRow({ view, t, connected }: { view: TaskView; t: UiStrings; connect
         <span className="command-task-prompt" title={view.prompt}>
           {clip(view.prompt, 56)}
         </span>
-        {view.execution === 'simulated' && (
+        {view.execution !== undefined && isSimulatedExecution(view.execution) && (
           <span className="command-task-exec" data-testid="task-simulated">
             ⚗ {t.commandSimulated}
           </span>
@@ -294,34 +293,21 @@ function TaskRow({ view, t, connected }: { view: TaskView; t: UiStrings; connect
           )}
         </div>
       )}
-      {view.task && (
+      {action && actionTaskId && (
         <div className="command-task-actions">
-          {view.task.state === 'queued' || view.task.state === 'running' ? (
-            <button
-              type="button"
-              className="ghost"
-              data-testid="cancel-button"
-              data-capability={canCancel ? view.cancelCapability : 'unsupported'}
-              disabled={!canCancel}
-              title={canCancel ? t.commandCancel : t.commandHintUnsupported}
-              onClick={() => cancelTaskCommand(view.task!.taskId)}
-            >
-              {canCancel ? t.commandCancel : t.commandCapabilityUnsupported}
-            </button>
-          ) : null}
-          {view.task.state === 'failed' || view.task.state === 'cancelled' ? (
-            <button
-              type="button"
-              className="ghost"
-              data-testid="retry-button"
-              data-capability={canRetry ? view.retryCapability : 'unsupported'}
-              disabled={!canRetry}
-              title={canRetry ? t.commandRetry : t.commandHintUnsupported}
-              onClick={() => retryTaskCommand(view.task!.taskId)}
-            >
-              {canRetry ? t.commandRetry : t.commandCapabilityUnsupported}
-            </button>
-          ) : null}
+          <button
+            type="button"
+            className="ghost"
+            data-testid={action === 'cancel' ? 'cancel-button' : 'retry-button'}
+            data-capability={view.actionCapability}
+            disabled={!actionable}
+            title={actionable ? actionLabel : t.commandHintUnsupported}
+            onClick={() =>
+              action === 'cancel' ? cancelTaskCommand(actionTaskId) : retryTaskCommand(actionTaskId)
+            }
+          >
+            {actionable ? actionLabel : t.commandCapabilityUnsupported}
+          </button>
         </div>
       )}
     </div>

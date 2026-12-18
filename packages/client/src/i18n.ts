@@ -170,7 +170,6 @@ export interface UiStrings {
   commandCapabilityDemo: string;
   commandCapabilityObserved: string;
   commandCapabilityUnsupported: string;
-  commandCapabilityUnknown: string;
   commandHintManaged: string;
   commandHintDemo: string;
   commandHintObserved: string;
@@ -363,7 +362,6 @@ const EN: UiStrings = {
   commandCapabilityDemo: 'Demo only',
   commandCapabilityObserved: 'Observed',
   commandCapabilityUnsupported: 'Unsupported',
-  commandCapabilityUnknown: 'Capability unknown',
   commandHintManaged: 'App-managed real execution; controls follow provider capabilities.',
   commandHintDemo: 'Simulated demo execution — no real agent or paid call.',
   commandHintObserved: 'Observation only — active commands are unavailable.',
@@ -556,7 +554,6 @@ const PL: UiStrings = {
   commandCapabilityDemo: 'Tylko demo',
   commandCapabilityObserved: 'Obserwowane',
   commandCapabilityUnsupported: 'Nieobsługiwane',
-  commandCapabilityUnknown: 'Nieznana możliwość',
   commandHintManaged: 'Prawdziwe wykonanie zarządzane przez aplikację; kontrolki zależą od możliwości dostawcy.',
   commandHintDemo: 'Symulowane wykonanie demo — bez prawdziwego agenta i bez płatnych wywołań.',
   commandHintObserved: 'Tylko obserwacja — aktywne polecenia są niedostępne.',
@@ -749,7 +746,6 @@ const IT: UiStrings = {
   commandCapabilityDemo: 'Solo demo',
   commandCapabilityObserved: 'Osservato',
   commandCapabilityUnsupported: 'Non supportato',
-  commandCapabilityUnknown: 'Capacità sconosciuta',
   commandHintManaged: 'Esecuzione reale gestita dall’app; i controlli seguono le capacità del provider.',
   commandHintDemo: 'Esecuzione demo simulata — nessun agente reale e nessuna chiamata a pagamento.',
   commandHintObserved: 'Solo osservazione — i comandi attivi non sono disponibili.',

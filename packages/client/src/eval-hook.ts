@@ -4,7 +4,7 @@ import { useSettings } from './settings';
 import { getGameView } from './game/view';
 import type { AgentIdentity, CommandStateSnapshot, ProviderDescriptor, SimulationInfo, TaskSnapshot } from '@agent-citadel/shared';
 import { useCommand } from './command-store';
-import type { SubmissionRecord } from './command-store';
+import type { CommandErrorRecord, SubmissionRecord } from './command-store';
 import { forceReconnect } from './ws';
 
 export interface EvalMetrics extends ClientSimMetrics {
@@ -47,7 +47,7 @@ export interface CommandDiagnostics {
   providers: ProviderDescriptor[];
   tasks: TaskSnapshot[];
   submissions: SubmissionRecord[];
-  errors: { at: number; errors: string[]; commandId?: string }[];
+  errors: CommandErrorRecord[];
   queue?: CommandStateSnapshot['queue'];
 }
 

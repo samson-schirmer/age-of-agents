@@ -2,7 +2,9 @@ import {
   COMMAND_SCHEMA_VERSION,
   asAgentId,
   asCommandId,
-  asTaskId,
+  canRetryTask,
+  isTerminalTaskState,
+  type CommandBodyV1,
   type CommandEnvelopeV1,
   type CommandId,
   type CommandKind,
@@ -11,7 +13,12 @@ import {
 } from '@agent-citadel/shared';
 import { useWorld } from '../store';
 import { pendingOutbox, useCommand, type SubmissionRecord } from '../command-store';
-import { commandActionState, describeAgentCapability, findAgentForSession } from './capabilities';
+import {
+  commandActionState,
+  describeAgentCapability,
+  findAgentForSession,
+  isActionable,
+} from './capabilities';
 
 type TransportSend = (message: unknown) => void;
 
@@ -124,7 +131,7 @@ export function assignTaskToSelection(rawPrompt: string): AssignResult {
       result.skipped.push({ sessionId, reason: 'observed' });
       continue;
     }
-    if (action !== 'managed' && action !== 'demo-only') {
+    if (!isActionable(action)) {
       result.skipped.push({ sessionId, reason: 'unsupported' });
       continue;
     }
@@ -179,25 +186,47 @@ function activePending(kind: CommandKind, taskId: TaskId): SubmissionRecord | un
   );
 }
 
-export function cancelTaskCommand(taskId: TaskId): CommandId | undefined {
+type TaskCommandKind = Extract<CommandKind, 'cancel-task' | 'retry-task'>;
+
+interface TaskCommandSpec {
+  allowed(task: TaskSnapshot): boolean;
+  body(task: TaskSnapshot): CommandBodyV1;
+}
+
+const TASK_COMMAND_SPECS: Record<TaskCommandKind, TaskCommandSpec> = {
+  'cancel-task': {
+    allowed: (task) => !isTerminalTaskState(task.state),
+    body: (task) => ({
+      kind: 'cancel-task',
+      taskId: task.taskId,
+      runId: task.runId,
+      reason: 'cancelled from command panel',
+    }),
+  },
+  'retry-task': {
+    allowed: (task) => canRetryTask(task.state),
+    body: (task) => ({
+      kind: 'retry-task',
+      taskId: task.taskId,
+      reason: 'retried from command panel',
+    }),
+  },
+};
+
+function taskCommand(kind: TaskCommandKind, taskId: TaskId): CommandId | undefined {
   const state = useCommand.getState();
   const task: TaskSnapshot | undefined = state.tasks[taskId];
   if (!task) return undefined;
-  const capability = commandActionState(task.providerId, state.providers, 'cancel-task');
-  if (capability !== 'managed' && capability !== 'demo-only') return undefined;
-  if (task.state !== 'queued' && task.state !== 'running') return undefined;
-  const pending = activePending('cancel-task', taskId);
+  const spec = TASK_COMMAND_SPECS[kind];
+  if (!spec.allowed(task)) return undefined;
+  if (!isActionable(commandActionState(task.providerId, state.providers, kind))) return undefined;
+  const pending = activePending(kind, taskId);
   if (pending) return pending.commandId;
   const commandId = newCommandId();
-  const envelope = buildEnvelope(commandId, {
-    kind: 'cancel-task',
-    taskId: asTaskId(taskId),
-    runId: task.runId,
-    reason: 'cancelled from command panel',
-  });
+  const envelope = buildEnvelope(commandId, spec.body(task));
   dispatch({
     commandId,
-    kind: 'cancel-task',
+    kind,
     agentId: task.agentId,
     sessionId: state.agents[task.agentId]?.observedSessionId,
     taskId,
@@ -210,34 +239,12 @@ export function cancelTaskCommand(taskId: TaskId): CommandId | undefined {
   return commandId;
 }
 
+export function cancelTaskCommand(taskId: TaskId): CommandId | undefined {
+  return taskCommand('cancel-task', taskId);
+}
+
 export function retryTaskCommand(taskId: TaskId): CommandId | undefined {
-  const state = useCommand.getState();
-  const task: TaskSnapshot | undefined = state.tasks[taskId];
-  if (!task) return undefined;
-  const capability = commandActionState(task.providerId, state.providers, 'retry-task');
-  if (capability !== 'managed' && capability !== 'demo-only') return undefined;
-  if (task.state !== 'failed' && task.state !== 'cancelled') return undefined;
-  const pending = activePending('retry-task', taskId);
-  if (pending) return pending.commandId;
-  const commandId = newCommandId();
-  const envelope = buildEnvelope(commandId, {
-    kind: 'retry-task',
-    taskId: asTaskId(taskId),
-    reason: 'retried from command panel',
-  });
-  dispatch({
-    commandId,
-    kind: 'retry-task',
-    agentId: task.agentId,
-    sessionId: state.agents[task.agentId]?.observedSessionId,
-    taskId,
-    runId: task.runId,
-    issuedAt: envelope.issuedAt,
-    createdAt: Date.now(),
-    transportPending: true,
-    envelope,
-  });
-  return commandId;
+  return taskCommand('retry-task', taskId);
 }
 
 /** Test-only reset of the transport binding and click debounce. */

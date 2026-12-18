@@ -1,5 +1,7 @@
 import {
-  isCommandSupported,
+  COMMAND_KINDS,
+  commandSupportMatrix,
+  isSimulatedExecution,
   type AgentIdentity,
   type CommandKind,
   type ExecutionMode,
@@ -22,11 +24,28 @@ export interface AgentCapabilityView {
   limitations: string[];
 }
 
+/** Whether a capability category permits issuing commands from the panel. */
+export function isActionable(category: CapabilityCategory): boolean {
+  return category === 'managed' || category === 'demo-only';
+}
+
 export function categoryForExecution(execution: ExecutionMode | undefined): CapabilityCategory {
-  if (execution === 'simulated') return 'demo-only';
+  if (execution === undefined) return 'unsupported';
+  if (isSimulatedExecution(execution)) return 'demo-only';
   if (execution === 'real') return 'managed';
   if (execution === 'observed') return 'observed';
   return 'unsupported';
+}
+
+function actionStateFor(
+  support: Record<CommandKind, boolean> | undefined,
+  category: CapabilityCategory,
+): Record<CommandKind, CapabilityCategory> {
+  const actionState = {} as Record<CommandKind, CapabilityCategory>;
+  for (const kind of COMMAND_KINDS) {
+    actionState[kind] = support?.[kind] ? category : 'unsupported';
+  }
+  return actionState;
 }
 
 /** Per-command capability for one provider descriptor. */
@@ -37,8 +56,8 @@ export function commandActionState(
 ): CapabilityCategory {
   const descriptor = providerId ? providers[providerId] : undefined;
   if (!descriptor) return 'unsupported';
-  if (!isCommandSupported(descriptor, kind)) return 'unsupported';
-  return categoryForExecution(descriptor.execution);
+  const support = commandSupportMatrix(descriptor);
+  return support[kind] ? categoryForExecution(descriptor.execution) : 'unsupported';
 }
 
 export function findAgentForSession(
@@ -60,13 +79,11 @@ export function describeAgentCapability(
     return {
       sessionId,
       category: 'unsupported',
-      actionState: { 'assign-task': 'unsupported', 'cancel-task': 'unsupported', 'retry-task': 'unsupported' },
+      actionState: actionStateFor(undefined, 'unsupported'),
       limitations: ['No registered provider capability for this agent yet.'],
     };
   }
   const category = categoryForExecution(descriptor.execution);
-  const action = (kind: CommandKind): CapabilityCategory =>
-    isCommandSupported(descriptor, kind) ? category : 'unsupported';
   return {
     sessionId,
     agentId: agent.agentId,
@@ -74,11 +91,7 @@ export function describeAgentCapability(
     providerLabel: descriptor.label,
     execution: descriptor.execution,
     category,
-    actionState: {
-      'assign-task': action('assign-task'),
-      'cancel-task': action('cancel-task'),
-      'retry-task': action('retry-task'),
-    },
+    actionState: actionStateFor(commandSupportMatrix(descriptor), category),
     limitations: descriptor.limitations,
   };
 }

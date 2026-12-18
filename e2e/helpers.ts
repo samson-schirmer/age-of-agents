@@ -128,31 +128,9 @@ export async function waitForPausedScene(page: Page, server: DemoServer, minHero
 
 /** Picks a unit whose screen point is actually on the canvas, not under a HUD panel. */
 export async function pickClickableUnit(page: Page): Promise<{ id: string; x: number; y: number }> {
-  const picked = await page.evaluate(() => {
-    const canvas = document.querySelector('canvas');
-    const rect = canvas?.getBoundingClientRect();
-    if (!rect) return null;
-    const units = window.__aoaEval?.unitPositions() ?? [];
-    let best: { id: string; x: number; y: number; spacing: number } | null = null;
-    for (const unit of units) {
-      if (unit.isPeon) continue;
-      const x = rect.left + unit.x;
-      const y = rect.top + unit.y;
-      if (x < 20 || y < 60 || x > rect.right - 20 || y > rect.bottom - 20) continue;
-      const top = document.elementFromPoint(x, y);
-      if (top !== canvas) continue;
-      // Overlapping sprites hit-test topmost, so prefer a unit with clear space.
-      let spacing = Number.POSITIVE_INFINITY;
-      for (const other of units) {
-        if (other.id === unit.id) continue;
-        spacing = Math.min(spacing, Math.hypot(other.x - unit.x, other.y - unit.y));
-      }
-      if (!best || spacing > best.spacing) best = { id: unit.id, x, y, spacing };
-    }
-    return best ? { id: best.id, x: best.x, y: best.y } : null;
-  });
-  if (!picked) throw new Error('No clickable unit found on the canvas');
-  return picked;
+  const [unit] = await pickClickableUnits(page, 1);
+  if (!unit) throw new Error('No clickable unit found on the canvas');
+  return unit;
 }
 
 
