@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updatedAt": "2026-12-17",
+  "updatedAt": "2026-12-18",
   "source": "Project handoff sections 10, 13, 14 and docs/command-mode/ROADMAP.md",
   "statusValues": [
     "done",
@@ -92,7 +92,7 @@
       "title": "Command architecture and orchestration core",
       "phase": "1",
       "kind": "implement",
-      "status": "planned",
+      "status": "done",
       "dependencies": [
         "0B"
       ],
@@ -104,7 +104,16 @@
         "Provider capability descriptors, demo/real separation, observation mode preserved",
         "Resync snapshots and deltas, telemetry and persistence boundary, contract tests passing"
       ],
-      "evidence": []
+      "evidence": [
+        "docs/command-mode/EVALUATION.md",
+        "docs/command-mode/PROJECT_STATE.md",
+        "packages/shared/src/commands.ts",
+        "packages/shared/src/identity.ts",
+        "packages/server/src/commands/",
+        "packages/server/test/command-contracts.test.ts",
+        "packages/server/test/command-gateway.test.ts",
+        "packages/server/test/command-server.test.ts"
+      ]
     },
     {
       "id": "2",
