@@ -1,6 +1,24 @@
+import { randomBytes } from 'node:crypto';
 import Fastify from 'fastify';
 import { WebSocketServer, WebSocket } from 'ws';
-import { WS_PATH, type GameEvent, type PendingQuestion, validateQuestionAnswer } from '@agent-citadel/shared';
+import {
+  COMMAND_ERROR_MESSAGE_TYPE,
+  COMMAND_EVENT_MESSAGE_TYPE,
+  DEMO_PROVIDER_ID,
+  WS_PATH,
+  asWorldId,
+  observationProviderId,
+  validateClientCommandMessage,
+  validateResyncRequest,
+  type CommandEventV1,
+  type GameEvent,
+  type HeroSnapshot,
+  type PendingQuestion,
+  type RunId,
+  type TaskSnapshot,
+  type WorldId,
+  validateQuestionAnswer,
+} from '@agent-citadel/shared';
 import { World } from './world.js';
 import { registerMappingRoutes } from './mapping-routes.js';
 import { registerModelRoutes } from './model-routes.js';
@@ -19,6 +37,9 @@ import { registerSecurityGuard, verifyWsClient } from './security/guard.js';
 import { SimRunner, createFaultDelivery } from './simulator/runner.js';
 import { WorldProjector } from './simulator/project.js';
 import type { SimConfig } from './simulator/types.js';
+import { CommandGateway } from './commands/gateway.js';
+import { DemoProviderAdapter, type ProviderScheduler } from './commands/demo-provider.js';
+import type { CommandPersistence } from './commands/persistence.js';
 
 export interface StartServerOptions {
   /** HTTP port. Pass 0 so the system picks a free one (useful in tests). */
@@ -34,6 +55,18 @@ export interface StartServerOptions {
   tokenPath?: string;
   /** Demo simulator overrides; defaults are seed 1, 20 agents, standard scenario. */
   sim?: Partial<SimConfig>;
+  /** Command-core overrides for tests and future callers; defaults are bounded and in-memory. */
+  command?: {
+    worldId?: WorldId;
+    maxQueueSize?: number;
+    maxConcurrency?: number;
+    /** Simulated run duration for the demo provider adapter (default 250 ms). */
+    runMs?: number | ((task: TaskSnapshot, runId: RunId) => number);
+    outcome?: (task: TaskSnapshot, runId: RunId) => 'success' | 'failure';
+    scheduler?: ProviderScheduler;
+    persistence?: CommandPersistence;
+    deltaHistoryLimit?: number;
+  };
 }
 
 export interface RunningServer {
@@ -69,6 +102,69 @@ export async function startServer(opts: StartServerOptions): Promise<RunningServ
   let liveSessions: LiveSessionRegistry | undefined;
   let runner: SimRunner | undefined;
   let projector: WorldProjector | undefined;
+
+  const worldId = opts.command?.worldId ?? asWorldId(`world-${randomBytes(6).toString('hex')}`);
+  const demoAdapter = opts.demo
+    ? new DemoProviderAdapter({
+        ...(opts.command?.runMs !== undefined ? { runMs: opts.command.runMs } : {}),
+        ...(opts.command?.outcome !== undefined ? { outcome: opts.command.outcome } : {}),
+        ...(opts.command?.scheduler !== undefined ? { scheduler: opts.command.scheduler } : {}),
+      })
+    : undefined;
+  const commandGateway = new CommandGateway({
+    worldId,
+    ...(opts.command?.maxQueueSize !== undefined ? { maxQueueSize: opts.command.maxQueueSize } : {}),
+    ...(opts.command?.maxConcurrency !== undefined ? { maxConcurrency: opts.command.maxConcurrency } : {}),
+    ...(opts.command?.persistence !== undefined ? { persistence: opts.command.persistence } : {}),
+    ...(opts.command?.deltaHistoryLimit !== undefined ? { deltaHistoryLimit: opts.command.deltaHistoryLimit } : {}),
+    adapters: demoAdapter ? [demoAdapter] : [],
+  });
+  const registerHeroAgent = (hero: HeroSnapshot): void => {
+    if (opts.demo) {
+      commandGateway.registerAgent({
+        providerId: DEMO_PROVIDER_ID,
+        execution: 'simulated',
+        observedSessionId: hero.sessionId,
+        displayName: hero.title,
+      });
+    } else {
+      const kind = hero.agent ?? 'claude';
+      commandGateway.registerAgent({
+        providerId: observationProviderId(kind),
+        execution: 'observed',
+        observedSessionId: hero.sessionId,
+        displayName: hero.title,
+      });
+    }
+  };
+  for (const hero of world.snapshot().heroes) registerHeroAgent(hero);
+  const offAgentRegistration = world.onEvent((event) => {
+    if (event.type === 'hero-spawned' || event.type === 'hero-updated') registerHeroAgent(event.hero);
+  });
+  const commandSubscribers = new Set<WebSocket>();
+  let activeCommandRequester: WebSocket | undefined;
+  const sendCommandEvent = (socket: WebSocket, event: CommandEventV1): void => {
+    if (socket.readyState !== WebSocket.OPEN) return;
+    try {
+      socket.send(JSON.stringify({ type: COMMAND_EVENT_MESSAGE_TYPE, event }));
+    } catch (err) {
+      app.log.warn({ err }, 'command WS send failed — skipping this client');
+    }
+  };
+  const sendCommandError = (socket: WebSocket, errors: string[]): void => {
+    if (socket.readyState !== WebSocket.OPEN) return;
+    try {
+      socket.send(JSON.stringify({ type: COMMAND_ERROR_MESSAGE_TYPE, errors }));
+    } catch (err) {
+      app.log.warn({ err }, 'command error WS send failed — skipping this client');
+    }
+  };
+
+  app.get('/command/status', async () => ({
+    ...commandGateway.state(),
+    execution: opts.demo ? 'simulated' : 'observed',
+    telemetry: commandGateway.telemetryCounts(),
+  }));
 
   app.get('/health', async () => ({
     ok: true,
@@ -195,6 +291,13 @@ export async function startServer(opts: StartServerOptions): Promise<RunningServ
   const actualPort = typeof address === 'object' && address ? address.port : opts.port;
   resolvedPort = actualPort;
 
+  const offCommandBroadcast = commandGateway.onEvent((event) => {
+    for (const socket of commandSubscribers) {
+      if (socket === activeCommandRequester) continue;
+      sendCommandEvent(socket, event);
+    }
+  });
+
   const wss = new WebSocketServer({
     server: app.server,
     path: WS_PATH,
@@ -225,10 +328,40 @@ export async function startServer(opts: StartServerOptions): Promise<RunningServ
   wss.on('connection', (socket) => {
     send(socket, snapshotEvent());
     for (const q of openQuestions()) send(socket, { type: 'pending-question', question: q });
+    socket.on('close', () => {
+      commandSubscribers.delete(socket);
+    });
     socket.on('message', (data) => {
       try {
-        const msg = JSON.parse(String(data)) as { type?: string; payload?: unknown };
-        if (msg.type === 'resync') {
+        const msg = JSON.parse(String(data)) as { type?: string; payload?: unknown; command?: unknown; sinceRevision?: unknown };
+        if (msg.type === 'command-subscribe' || msg.type === 'command-resync') {
+          const request = validateResyncRequest(msg);
+          if (!request.ok) {
+            sendCommandError(socket, request.errors);
+          } else {
+            commandSubscribers.add(socket);
+            const reason = request.value.kind === 'subscribe' && request.value.sinceRevision === undefined ? 'connect' : 'request';
+            sendCommandEvent(socket, commandGateway.resync(request.value.sinceRevision, reason));
+          }
+        } else if (msg.type === 'command') {
+          const check = validateClientCommandMessage(msg);
+          if (!check.ok) {
+            sendCommandError(socket, check.errors);
+          } else {
+            // Sending a command opts the socket into command broadcasts so later
+            // completion events reach it without a separate subscribe message.
+            commandSubscribers.add(socket);
+            activeCommandRequester = socket;
+            let result: ReturnType<CommandGateway['handleCommand']>;
+            try {
+              result = commandGateway.handleCommand(check.value, { authorized: true, actorId: 'local-owner' });
+            } finally {
+              activeCommandRequester = undefined;
+            }
+            if (!result.ok) sendCommandError(socket, result.errors ?? ['invalid command']);
+            for (const event of result.events) sendCommandEvent(socket, event);
+          }
+        } else if (msg.type === 'resync') {
           send(socket, snapshotEvent());
           for (const q of openQuestions()) send(socket, { type: 'pending-question', question: q });
         } else if (msg.type === 'answer') {
@@ -272,6 +405,10 @@ export async function startServer(opts: StartServerOptions): Promise<RunningServ
     token,
     close: async () => {
       offEvent();
+      offCommandBroadcast();
+      offAgentRegistration();
+      commandSubscribers.clear();
+      commandGateway.dispose();
       for (const timer of disconnectTimers) clearTimeout(timer);
       channel.dispose();
       runner?.stop();

@@ -1,6 +1,6 @@
 # Project state
 
-Last updated: 2026-12-17 (Phase 0B evaluation harness complete).
+Last updated: 2026-12-18 (Phase 1 command core complete locally; pending independent Careful review).
 
 ## Summary
 
@@ -11,9 +11,31 @@ Last updated: 2026-12-17 (Phase 0B evaluation harness complete).
   aware simulated approval Allow/Deny handling, visibly labelled demo runs, client sequencing/resync gate,
   unit/property/contract tests, Playwright E2E and visual regression baselines on both themes, and a
   20/100/500-agent benchmark with a regression gate.
-- Current next work: independent Careful review of the committed 0B version; Phase 0C engine/creative
-  research and Phase 1 typed command core may follow after that. No production engine migration, metered
-  execution, paid credits, publishing or maintainer contact has happened.
+- Phase 1 (typed command core): **implemented locally** on branch
+  `inf/command-gateway-and-orchestration-core-ed59` (local-only, unpushed). Deliverables: shared v1 command
+  and event contracts with runtime validators and branded identities separate from observed session ids;
+  server-authoritative `CommandGateway` with capability descriptors, idempotency, bounded queue and
+  concurrency, explicit transitions (retry only from failed/cancelled), resync snapshots/deltas, telemetry
+  hooks and an in-memory/JSONL persistence boundary; demo provider adapter labelled simulated, observation
+  mode preserved with observation-only descriptors and no executable adapter; `GET /command/status`.
+- Current next work: independent Careful review of the committed Phase 1 version and its live proof; then
+  Phase 2 playable RTS interactions (AGOA-6) can build on the command core. No production engine migration,
+  metered execution, paid credits, publishing or maintainer contact has happened.
+
+## Verified Phase 1 facts
+
+- `npm test`: exit 0, 100 files / 641 tests passed (server 63 / 408, client 37 / 233). New command-core
+  coverage: 3 server test files / 27 tests (`command-contracts.test.ts`, `command-gateway.test.ts`,
+  `command-server.test.ts`) covering schema validation, accepted-before-completed receipts, duplicate
+  command one-run idempotency, cancel/failure/retry transitions, bounded queue backpressure, reconnect
+  snapshot/delta and history-gap fallback, capability gating, authorization, telemetry hooks, persistence
+  reconciliation and demo/real label separation. No metered or real provider calls.
+- Root `npm run build`: exit 0. Server workspace `tsc` still fails only on pre-existing `TS7006` at
+  `packages/server/src/server.ts:304` (line moved by added wiring).
+- Observation WebSocket stream is unchanged for existing clients; command traffic is opt-in via
+  `command-subscribe` / `command-resync` / `command` messages.
+- New tests repeated 10 of 10 rounds with no retries and mutation-checked against broken behavior; logs
+  are in the task evidence folder.
 
 ## Verified Phase 0B facts
 
@@ -59,7 +81,7 @@ Last updated: 2026-12-17 (Phase 0B evaluation harness complete).
 
 ## Open defects and limitations
 
-1. Server `tsc` fails on pre-existing `TS7006` at `packages/server/src/server.ts:201` (line moved from
+1. Server `tsc` fails on pre-existing `TS7006` at `packages/server/src/server.ts:304` (line moved from
    baseline :181 by added code; still unfixed and excluded from root build).
 2. 60 FPS / p95 16.7 ms at 20 agents and 150 ms event-lag p95 at 500 agents are missed by the recorded
    headless baseline; no real-display (GPU-composited) measurement exists yet, and 500-agent event

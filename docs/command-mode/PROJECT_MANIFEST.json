@@ -176,7 +176,7 @@
     ]
   },
   "defects": [
-    "TS7006 server typecheck failure at packages/server/src/server.ts:181",
+    "TS7006 server typecheck failure at packages/server/src/server.ts:304",
     "Lockfile version drift 0.8.0 vs 0.8.1 (resolved in this fork; upstream issue #15)",
     "npm audit: 30 vulnerabilities (8 moderate, 16 high, 6 critical)",
     "Upstream issue #13 loopback token trust limitation (preserved, not fixed)",
@@ -258,7 +258,6 @@
         ]
       },
       "approvalDecisions": "UI allow follows the trace allow path and completes; UI deny immediately fails the mission, appends a permission-denied transcript line, returns the hero to idle, and suppresses the trace allow-path events for that task; trace digest unchanged"
-
     },
     "tests": {
       "npmTest": {
@@ -322,11 +321,40 @@
       "docs/command-mode/baselines/screenshots/demo-scifi-selected.png"
     ],
     "preExistingDefectsRemaining": [
-      "server tsc TS7006 packages/server/src/server.ts:201",
+      "server tsc TS7006 packages/server/src/server.ts:304",
       "30 npm audit findings",
       "upstream #13 loopback token trust",
       "favicon 404",
       "PixiJS cache-key warnings on theme switch"
     ]
+  },
+  "phase1": {
+    "completedAt": "2026-12-18",
+    "status": "complete locally; pending independent Careful review",
+    "branch": "inf/command-gateway-and-orchestration-core-ed59",
+    "contracts": "packages/shared/src/identity.ts, packages/shared/src/commands.ts",
+    "server": "packages/server/src/commands/ (CommandGateway, ProviderRegistry/AgentRegistry, DemoProviderAdapter, FileCommandPersistence, telemetry)",
+    "endpoints": "/command/status, WS command-subscribe/command-resync/command; command-event and command-error messages",
+    "tests": {
+      "npmTest": {
+        "exit": 0,
+        "files": 100,
+        "tests": 641,
+        "serverFiles": 63,
+        "serverTests": 408,
+        "clientFiles": 37,
+        "clientTests": 233
+      },
+      "newCommandTests": {
+        "files": 3,
+        "tests": 27
+      }
+    },
+    "executionModes": [
+      "simulated",
+      "observed",
+      "real"
+    ],
+    "noMeteredProviderCalls": true
   }
 }

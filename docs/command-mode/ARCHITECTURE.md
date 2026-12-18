@@ -75,6 +75,36 @@ usage(agentId) → measured or estimated resources, or unknown
 Providers may be observation-only. Active controls must be disabled or clearly marked unavailable for
 unsupported capabilities. Demo and real execution stay visibly distinct.
 
+## Phase 1 command core (implemented locally)
+
+- `packages/shared/src/identity.ts` defines branded `WorldId`, `AgentId`, `TaskId`, `CommandId` and `RunId` values so an
+  observed session id (`ObservedSessionId`) can never stand in for an app-managed identity.
+- `packages/shared/src/commands.ts` holds the versioned (`v: 1`) command envelope and command-event contracts, the
+  task state table (`queued` -> `running` -> `completed`/`failed`/`cancelled`, retry only from `failed`/`cancelled`),
+  provider capability descriptors (`demo-simulator` simulated and `observation/<kind>` observation-only),
+  execution-mode labels (`simulated`, `observed`, `real`) and runtime validators used at every trust boundary:
+  `validateCommandEnvelope`, `validateClientCommandMessage`, `validateCommandEvent`, `validateResyncRequest` and
+  `validateProviderDescriptorInput`. Command envelopes are strict: extra fields such as a client-supplied
+  `execution` or `providerId` are rejected.
+- `packages/server/src/commands/` implements `CommandGateway` (server-owned task state, authorization,
+  capability gating, command-idempotency ledger, FIFO bounded queue and concurrency limit, retry/cancel rules,
+  resync snapshots and retained deltas, telemetry hooks), `ProviderRegistry`/`AgentRegistry` (stable agent ids
+  derived from provider plus observed session id; new or renamed agents emit versioned `agent-registered`
+  delta events so late-joining and reconnecting subscribers converge on the agent list too),
+  `DemoProviderAdapter` (scheduler-driven simulated runs only;
+  it launches no process and makes no network call), `InMemoryCommandPersistence`/`FileCommandPersistence`
+  (append-only JSONL journal) and `MemoryTelemetrySink`/`CompositeTelemetrySink`.
+- WebSocket command mode is opt-in: a client sends `command-subscribe` or `command-resync` (optionally with
+  `sinceRevision`) to receive `{ type: 'command-event', event }` resync snapshots/deltas and live receipts/task
+  states; `command` carries a v1 envelope and invalid input returns `{ type: 'command-error', errors }`.
+  Observation clients that only use `resync` and `answer` keep the unchanged GameEvent stream.
+  `GET /command/status` exposes the same state snapshot, current execution mode and telemetry counts.
+- Demo mode registers the demo provider adapter and maps simulator sessions (`sim-agent-N`) to demo agent ids.
+  Observation mode registers only observation descriptors and no executable adapter, so active controls against
+  observed agents are rejected with `capability-unsupported`. A restarted gateway reconciles interrupted
+  `queued`/`running` tasks to `cancelled`/`failed` with a reconciliation reason instead of retrying side effects,
+  while persisted accepted commands still suppress duplicates.
+
 ## Presentation boundary
 
 PixiJS remains the initial renderer and is replaceable behind the world projection. Renderer evaluation

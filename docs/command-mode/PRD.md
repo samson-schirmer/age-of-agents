@@ -14,16 +14,20 @@ direction, civilization management and campaigns are later phases behind explici
   beta Claude Agent SDK launch path, hooks and observation mode.
 - Upstream `LICENSE`, art-assets notice, `README.md`, `assets-manifest.json` and asset provenance.
 
-## Target command-mode capabilities (later pieces)
+## Command-mode capabilities
 
-- Typed, versioned command and event contracts with runtime validation at trust boundaries; stable agent,
-  task, command, run and world identities separate from observed session IDs.
-- Server-authoritative executable commands, authorization and task state transitions; optimistic pending
-  feedback only on the client; acceptance acknowledged separately from completion.
-- Durable command identity/idempotency, bounded queues and concurrency limits, explicit task transitions,
-  resync snapshots and deltas, reconciliation of disconnects and ambiguous provider outcomes.
-- Provider capability descriptors; observation-only, demo and real execution visibly distinct; active
-  controls disabled or marked unsupported where the provider lacks a capability.
+Delivered in Phase 1 command core (server/shared, local): typed versioned command and event contracts with
+runtime validation at trust boundaries; stable agent, task, command, run and world identities separate from
+observed session IDs; server-authoritative task transitions, authorization and capability gating;
+accepted-before-completed receipts; command idempotency; bounded queues and concurrency limits; provider
+capability descriptors marking demo and observation-only providers; clear simulated/observed/real labels;
+resync snapshots and deltas; telemetry hooks and a persistence boundary (in-memory default, opt-in JSONL
+journal with restart reconciliation). Existing observation mode is preserved.
+
+Remaining for Phase 2 playable slice and later phases:
+
+- Client optimistic pending feedback only (acceptance acknowledged separately from completion is already
+  enforced server-side).
 - Selection: click to inspect, shift-click add/remove, drag-box across zoom and camera offsets, clear
   selection indicators and selected-agent summaries; selection does not alter execution state.
 - Control groups: Ctrl+1–9 assigns, number keys recall, with guards for text inputs and browser shortcuts.

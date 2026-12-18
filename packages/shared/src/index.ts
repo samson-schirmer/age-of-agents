@@ -2,6 +2,8 @@ import type { ProjectArsenal, WieldedArsenal } from './arsenal.js';
 import type { PendingQuestion } from './pending.js';
 import type { SimEventMeta } from './sim.js';
 export * from './arsenal.js';
+export * from './identity.js';
+export * from './commands.js';
 export * from './providers.js';
 export * from './pending.js';
 export * from './sim.js';

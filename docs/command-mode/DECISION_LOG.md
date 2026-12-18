@@ -121,3 +121,24 @@ hero transcript, returns the hero to idle, and suppresses the trace's remaining 
 task. Live runner outcomes count a denied task as failed. The generated trace and its digest do not
 change; only the projected world state depends on the interactive choice. Deny is covered by server unit
 tests and a Playwright E2E test against the paused approval window.
+
+## D-15 — Command core contracts, gateway and persistence boundary (2026-12-18)
+
+Phase 1 adds the versioned command core without changing existing observation mode. Contracts live in
+`packages/shared/src/identity.ts` and `commands.ts` (branded world/agent/task/command/run ids, v1 command and
+event shapes, strict runtime validators, task transition table, capability descriptors and execution labels).
+The server gateway (`packages/server/src/commands/`) owns authorization, capability gating, task state,
+idempotency (command id plus payload fingerprint; duplicates reuse the original task and run, payload reuse
+is an `idempotency-conflict`), a bounded FIFO queue with explicit `queue-full` backpressure, retry from
+`failed`/`cancelled` only with a new run id and attempt, resync snapshots plus a retained delta history
+(falling back to a snapshot with reason `history-gap`; new or renamed agent registrations are emitted as
+versioned `agent-registered` deltas so the agent list converges across reconnects), telemetry hooks and a
+persistence boundary. The
+default persistence is in-memory; an opt-in JSONL journal keeps accepted commands and task snapshots,
+and on restart reconciles interrupted queued/running tasks to `cancelled`/`failed` without automatic
+retry, since a side-effecting retry must be explicit. Command WebSocket traffic is opt-in through
+`command-subscribe`/`command-resync`/`command` messages so existing observation/demo streams and clients
+are unchanged; `GET /command/status` exposes state and execution mode. In observation mode only
+observation-only provider descriptors and no executable adapter are registered, so executable commands
+are gated by capability as well as caller authorization. Demo runs are labelled `simulated` and `real`
+remains a distinct descriptor mode; no real provider or metered call is registered by this slice.

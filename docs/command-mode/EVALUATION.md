@@ -222,3 +222,31 @@ targets are reported separately from PASS/FAIL because the recorded headless bas
 - Pre-existing server `TS7006` at `packages/server/src/server.ts` remains unfixed; the root build still
   skips server `tsc`. No real provider adapter execution, metered run or product/agent quality rubric
   measurement is in this phase (those stay in Phase 0C / Phase 3 approval gates).
+
+## Phase 1 command core (2026-12-18, local-only)
+
+Delivered the shared versioned command/event contracts and server-authoritative command gateway with
+runtime validation at every trust boundary, branded world/agent/task/command/run identities separated from
+observed session ids, capability descriptors (demo simulated vs observation-only providers), explicit
+`simulated`/`observed`/`real` labels, command idempotency, bounded queue and concurrency limits, retry only
+from `failed`/`cancelled`, resync snapshots and retained deltas, telemetry hooks and an in-memory/JSONL
+persistence boundary with restart reconciliation. Observation mode and its WebSocket stream are unchanged:
+command traffic is opt-in via `command-subscribe` / `command-resync` / `command` messages, invalid input
+returns `command-error`, and `GET /command/status` exposes state, execution mode and telemetry counts.
+No real provider adapter, metered run or network call was added; demo runs use the scheduler-driven
+`DemoProviderAdapter` only.
+
+### Contract and integration coverage
+
+| File | Coverage |
+| --- | --- |
+| `packages/server/test/command-contracts.test.ts` | Strict v1 command/event validation (including `agent-registered`), extra-field and version rejection, execution label consistency, provider descriptors, resync request validation, identity separation/stability, task transition and retry tables |
+| `packages/server/test/command-gateway.test.ts` | Accepted-before-completed receipts, duplicate command one-run idempotency and conflict rejection, queued/running cancel and terminal rejection, failure/retry new run id and attempt, bounded queue `queue-full` backpressure and FIFO drain, observation-only capability gating, unauthorized/permission rejection, fake-stand-in `real` vs `simulated` label separation, resync snapshot/delta/history-gap, late agent registration deltas and rename deduplication, telemetry hooks including throwing sinks, JSONL persistence with restart reconciliation and duplicate suppression |
+| `packages/server/test/command-server.test.ts` | Demo and observation servers: unchanged GameEvent stream until subscribe, malformed command `command-error`, WebSocket accepted→queued→running→completed order, duplicate receipt and one task, reconnect delta from `sinceRevision`, history-gap snapshot fallback, observation-only provider descriptors with gating, tokenless WebSocket handshake rejection |
+
+- `npm test`: exit 0, 100 files / 641 tests passed (server 63 files / 408 tests; client 37 files / 233
+  tests). New tests: 3 files / 27 tests.
+- Root `npm run build`: exit 0. Server workspace `tsc` still fails only on the pre-existing `TS7006` at
+  `packages/server/src/server.ts:304` (line moved by added server wiring; not introduced here).
+- New command-core tests were run ten times in a row with no retries and mutation-checked against deliberately
+  broken gateway/validator behavior; logs are kept in the task evidence folder.
