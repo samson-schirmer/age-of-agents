@@ -12,7 +12,7 @@ const GATES = join(ROOT, 'eval/perf-gates.json');
 function level(overrides: Record<string, unknown> = {}) {
   return {
     fps: { avgFps: 12, p95FrameMs: 90, p99FrameMs: 120, frames: 80 },
-    memory: { jsHeapUsedMb: 30, serverRssMb: 120, browserRssMb: 400 },
+    memory: { jsHeapUsedMb: 30, serverRssMb: 120, peakServerRssMb: 340, browserRssMb: 400 },
     eventLag: {
       renderLag: { p50Ms: 20, p95Ms: 60, p99Ms: 90, maxMs: 120, samples: 100 },
       applyLag: { p50Ms: 5, p95Ms: 12, p99Ms: 20, maxMs: 30, samples: 100 },
@@ -26,12 +26,12 @@ function baseline() {
   return { schema: 1, levels: { '20': level(), '100': level(), '500': level() } };
 }
 
-function runGate(current: unknown): { status: number | null; stdout: string } {
+function runGate(current: unknown, base: unknown = baseline()): { status: number | null; stdout: string } {
   const dir = mkdtempSync(join(tmpdir(), 'aoa-gate-'));
   try {
     const baselinePath = join(dir, 'baseline.json');
     const currentPath = join(dir, 'current.json');
-    writeFileSync(baselinePath, JSON.stringify(baseline()));
+    writeFileSync(baselinePath, JSON.stringify(base));
     writeFileSync(currentPath, JSON.stringify(current));
     const result = spawnSync(process.execPath, [GATE, '--current', currentPath, '--baseline', baselinePath, '--gates', GATES], {
       cwd: ROOT,
@@ -58,6 +58,26 @@ describe('performance regression gate', () => {
     const out = runGate(regressed);
     expect(out.status).toBe(1);
     expect(out.stdout).toContain('VIOLATION 20: fps.avgFps 8 below baseline 12');
+  });
+
+  it('compares peak server RSS so end-of-run GC compaction does not fail a matching run', () => {
+    const base = baseline();
+    base.levels['500'].memory = { jsHeapUsedMb: 30, serverRssMb: 134, peakServerRssMb: 353, browserRssMb: 400 };
+    const current = baseline();
+    current.levels['500'].memory = { jsHeapUsedMb: 30, serverRssMb: 355, peakServerRssMb: 355, browserRssMb: 400 };
+    const out = runGate(current, base);
+    expect(out.status).toBe(0);
+    expect(out.stdout).toContain('REGRESSION GATE: PASS');
+  });
+
+  it('fails on a peak server RSS regression even when end RSS is low', () => {
+    const base = baseline();
+    base.levels['500'].memory = { jsHeapUsedMb: 30, serverRssMb: 134, peakServerRssMb: 353, browserRssMb: 400 };
+    const regressed = baseline();
+    regressed.levels['500'].memory = { jsHeapUsedMb: 30, serverRssMb: 134, peakServerRssMb: 500, browserRssMb: 400 };
+    const out = runGate(regressed, base);
+    expect(out.status).toBe(1);
+    expect(out.stdout).toContain('memory.peakServerRssMb 500 exceeds baseline 353');
   });
 
   it('fails on memory, frame-time, lag-ratio and backlog regressions', () => {

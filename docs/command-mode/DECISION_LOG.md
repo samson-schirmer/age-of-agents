@@ -104,7 +104,8 @@ WebSocket.
 (server `emittedAt` to next frame), throughput, backlog, CPU and GPU at 20/100/500 agents on this Mac mini
 (Apple M4, 16 GB) with seed 7. Regression gates are ratio-based against the recorded baseline
 (`docs/command-mode/baselines/benchmark-baseline.json`) with tolerances in `eval/perf-gates.json`
-(FPS ≥0.75×, p95 frame ≤1.35×, memory ≤1.3×, render lag p95 ≤2.0×, backlog ≤max(5, 1.5× baseline)).
+(FPS ≥0.75×, p95 frame ≤1.35×, memory ≤1.3× with server RSS gated on peak RSS, render lag p95 ≤2.0×,
+backlog ≤max(5, 1.5× baseline)).
 Absolute targets (60 FPS / 16.7 ms p95 at 20 agents, 150 ms event-lag p95) are printed separately because
 the headless baseline misses them (12.6 FPS, 116.7 ms at 20; 1371 ms lag p95 at 500 with 4171 backlog).
 Real-display 60 FPS measurement and hot-path optimization remain open.

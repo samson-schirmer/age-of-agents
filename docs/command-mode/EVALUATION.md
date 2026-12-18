@@ -180,8 +180,9 @@ Runner: `node eval/benchmark.mjs --save-baseline` drives the built app (`dist/cl
 --loop-ms 60000`) in headless Chrome via the installed channel at 1440×900, 1500 ms warmup, 6000 ms
 sampling window. Frame times are `requestAnimationFrame` deltas; event lag is `renderLag` measured from
 server `emittedAt` to the next animation frame; memory combines `performance.memory` JS heap with `ps`
-RSS for the server and browser process trees; CPU is `ps` time delta; GPU is the WebGL renderer string
-plus `IOAccelerator` "Device Utilization %" samples. Baseline JSON:
+RSS for the server and browser process trees (the server RSS gate compares peak RSS, falling back to end
+RSS for older result shapes, because end-of-run RSS depends on when V8 compacts); CPU is `ps` time delta;
+GPU is the WebGL renderer string plus `IOAccelerator` "Device Utilization %" samples. Baseline JSON:
 `docs/command-mode/baselines/benchmark-baseline.json`.
 
 | Agents | Avg FPS | Frame p95 ms | Frames over 16.7 ms | JS heap MB | Server RSS MB | Browser RSS MB | Event lag p95 ms | Events/s | CPU % srv/browser | GPU util % |

@@ -37,7 +37,15 @@ export function evaluateGates(current, baseline, gates) {
     }
     ratioCheck('fps.p95FrameMs', cur.fps.p95FrameMs, base.fps.p95FrameMs, tol.maxP95FrameRatio);
     ratioCheck('memory.jsHeapUsedMb', cur.memory.jsHeapUsedMb, base.memory.jsHeapUsedMb, tol.maxJsHeapRatio);
-    ratioCheck('memory.serverRssMb', cur.memory.serverRssMb, base.memory.serverRssMb, tol.maxServerRssRatio);
+    // End-of-run server RSS depends on when V8 compacts (the same 500-agent run
+    // lands near 134 MB after compaction or 355 MB before it); peak RSS is the
+    // stable high-water mark, with end RSS kept as a fallback for older results.
+    ratioCheck(
+      'memory.peakServerRssMb',
+      cur.memory.peakServerRssMb ?? cur.memory.serverRssMb,
+      base.memory.peakServerRssMb ?? base.memory.serverRssMb,
+      tol.maxServerRssRatio,
+    );
     ratioCheck(
       'memory.browserRssMb',
       cur.memory.browserRssMb,
