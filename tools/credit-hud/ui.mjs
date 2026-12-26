@@ -24,7 +24,7 @@ document.getElementById('rec').textContent=d.recommendation;const box=document.g
 if(!d.accounts.length){const e=$('div','row');e.append($('strong',null,'No accounts opted in.'),$('p','mut','Nothing is scanned or read. Add an account with optIn: true in a config file (--config) or pass --opencode-db <path>.'));box.append(e);return}
 for(const a of d.accounts){const r=$('section','row');r.setAttribute('aria-label',a.label);const h=$('div','head');h.append($('span','alias',a.label));
 const w=a.tightest||a.windows[0];const known=w.remainingPct!==null;const stale=known&&w.freshness==='stale';
-h.append($('span','pct',known?w.remainingPct+'%':(a.status!=='ok'?'Unknown · unread':'Unavailable')));
+h.append($('span','pct',known?w.remainingPct+'%':(a.status!=='ok'?'Unknown · unread':'Allowance unavailable')));
 const bar=$('div','bar');bar.setAttribute('role','img');bar.setAttribute('aria-label',known?w.remainingPct+' percent remaining':'allowance unknown');
 const f=$('div',known&&!stale?'fill':'fog');if(known&&!stale)f.style.width=w.remainingPct+'%';else if(known){f.style.width=w.remainingPct+'%'}bar.append(f);h.append(bar);
 if(stale)h.append($('span','chip c-unknown','Stale'));

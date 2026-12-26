@@ -35,7 +35,7 @@ Config:
 
 OpenCode's local DB exposes session usage: tokens by class (input, output, reasoning, cache read,
 cache write), recorded cost, provider/model, and timestamps. It does not store quota, allowance,
-remaining percentage, or reset windows, so allowance shows as `Unavailable` (hatched fog, never `0%`)
+remaining percentage, or reset windows, so allowance shows as `Allowance unavailable` (hatched fog, never `0%`)
 unless the operator declares it. Declared values carry provenance `declared` and decay to `Stale`
 after the threshold; stale or unavailable readings never produce a recommendation.
 
