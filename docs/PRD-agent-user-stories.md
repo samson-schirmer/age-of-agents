@@ -312,7 +312,7 @@ Compare three conditions on comparable workloads, recording blocker severity and
 | **Eligible-day check-in** | Days with a meaningful voluntary interaction, divided by active multi-agent days that had actionable information. Report numerator and denominator. | Secondary diagnostic |
 | **Operator efficiency** | Validated useful work per human management hour, within cost guardrails (the repo's stated north star) | Context |
 
-- **Pass, Cut 3B (proposed, for the owner to confirm):** Median **effective unblock latency** (accepted request to first confirmed useful continuation) is **>=30% lower** on the map (C) than in the same filtered, ranked plain list (B), with **>=20 eligible decisions per arm**, presentation order counterbalanced, and blocker severity matched. p90, decision quality, and management cost must be no worse. Pre-register how unresolved and expired decisions are handled, and report uncertainty. This is a directional product gate, not statistical proof. Neither the margin nor the sample size is an established benchmark.
+- **Pass, Cut 3B (owner-confirmed):** Median **effective unblock latency** (accepted request to first confirmed useful continuation) is **>=20% lower** on the map (C) than in the same filtered, ranked plain list (B), with **>=20 eligible decisions per arm**, presentation order counterbalanced, and blocker severity matched. p90, decision quality, and management cost must be no worse. Pre-register how unresolved and expired decisions are handled, and report uncertainty. This is a directional product gate, not statistical proof. Neither the margin nor the sample size is an established benchmark.
 - **Cut 3A uses different measures:** Cut 3A uses synthetic blockers with no live execution, so it cannot measure time to real continuation. Pre-register comprehension time and correct-decision rate for 3A (see the Cut 3A gate below).
 - **Kill / pivot:** No improvement, slower than baseline, or worse guardrails. If C does not beat B, keep the filtered list and drop the map as the decision surface.
 - **Inconclusive:** Too few strategic decisions. Seven days with one operator is a usability signal, not proof of a durable habit. Check-in rate alone cannot pass or fail the thesis, and a system that needs fewer check-ins is not penalized.
@@ -327,7 +327,7 @@ Compare three conditions on comparable workloads, recording blocker severity and
   - *Compliance gate (proposed by Opus 5.6):* At least 90% of first writes to a new path set are preceded by a pull. Below that, the result is inconclusive rather than a sidecar loss.
   - *Kill:* Shared markdown matches or beats the sidecar -> keep coordination in plain repo markdown and skip building a coordination server. Cut 3A is unaffected.
 - **Cut 3A (Decision UX):**
-  - *Pass:* On synthetic blockers, the map (C) improves pre-registered comprehension time and correct-decision rate versus the plain filtered list (B) without worse decision quality. The >=30% effective-unblock bar applies to Cut 3B only.
+  - *Pass:* On synthetic blockers, the map (C) improves pre-registered comprehension time and correct-decision rate versus the plain filtered list (B) without worse decision quality. The >=20% effective-unblock bar applies to Cut 3B only.
   - *Kill:* C does not beat B.
 
 ---
@@ -357,7 +357,7 @@ Compare three conditions on comparable workloads, recording blocker severity and
 2. **What spend ceiling applies to Cut 2 live runs?** *(Blocks Cut 2 live runs: yes. Without a number, run only the free offline replay.)*
 3. **Which operations are already authorized (ambient), which pending routine permissions must stay visible, and which decisions are strategic?** *(Blocks Cut 3: yes.)*
 4. **Which accounts have explicit read opt-in?** *(Blocks Cut 1 account list: yes. Default: accounts without opt-in stay unlisted and unread.)*
-5. **Confirm the Cut 3B gate: >=30% lower median effective unblock latency, map versus plain filtered list, with >=20 eligible decisions per arm?** *(Blocks Cut 3B evaluation: yes. Earlier reviews proposed 20% and 30%; the Council review kept 30% as a provisional hurdle and moved it to 3B, per arm.)*
+5. **Resolved (2026-12-26):** Owner confirmed the Cut 3B gate at **>=20% lower** median effective unblock latency, map versus plain filtered list, with **>=20 eligible decisions per arm**.
 6. **May Cut 3A (synthetic decision-UX prototype) proceed even if Cut 1 or Cut 2 fails?** *(Blocks Cut 3A independence: no for Cut 1 approval. Recommendation: yes.)*
 
 ---
@@ -390,7 +390,7 @@ Reviewed Draft v2 plus the Designer and Engineer tighten-up notes. Product then 
 - Cut 2 gained a no-conflict control and predefined trials (both).
 
 ### Remaining disagreements
-- **Pass margin:** Opus 5.6 proposed a >=30% drop in median blocked-to-resumed time and at least 20 decisions. Codex proposed >=20% median effective unblock latency, with the sample size pre-registered. Left open for the owner (question 5).
+- **Pass margin:** Opus 5.6 proposed a >=30% drop in median blocked-to-resumed time and at least 20 decisions. Codex proposed >=20% median effective unblock latency, with the sample size pre-registered. Resolved 2026-12-26: owner confirmed >=20% (question 5).
 - **Phase shape:** Opus 5.6 suggested Cut 3 for approvals/handoff/resume and a later Cut 4 for decorative map cues. Codex split decision UX (3A) from execution integration (3B). This draft uses Codex's split and parks decorative cues under Later.
 - **Pull compliance threshold:** Opus 5.6 proposed 90%. Codex did not set a number. Included as a proposed gate.
 - **Fog wording:** Opus 5.6 wanted `Unknown` and `Not read` distinguished and unapproved accounts unlisted. Codex wanted unread, unavailable, and stale distinguished where useful. The draft does both: unlisted if not opted in, and distinct labels for listed accounts.
@@ -398,6 +398,6 @@ Reviewed Draft v2 plus the Designer and Engineer tighten-up notes. Product then 
 ### Council tightening pass (Draft v5)
 A read-only Council review of the proposed v5 upgrades by Claude Opus 5.6 (`claude-opus-5-6`) and Astra 6.3 (`gpt-6.3-astra`) produced this revision. Both recommended tightening v4 rather than expanding it into an execution platform.
 
-- **Agreed and incorporated:** AoA is framed as a coordination and observability layer across harnesses, with `CommandGateway` as the single execution authority. T3 Code moves to Later as an optional, time-boxed spike. Capability declarations extend `ProviderCapabilities` on paper, with `approvals` split into `seesBlocked` and `canResolve`, explicit `unknown`, and unknown adapters shown as unknown. Hosted platforms are prospective targets, reached later by outbound polling only. Added typed failures with a separate `Environment blocked` warning, artifact-bound approvals and verification, distinct run outcomes, richer handoffs with a resume precondition check, untrusted-text handling for all agent-written fields, and the no-permission-widening and no-supervisor-loop rules. The >=30% bar applies to Cut 3B with >=20 eligible decisions per arm.
+- **Agreed and incorporated:** AoA is framed as a coordination and observability layer across harnesses, with `CommandGateway` as the single execution authority. T3 Code moves to Later as an optional, time-boxed spike. Capability declarations extend `ProviderCapabilities` on paper, with `approvals` split into `seesBlocked` and `canResolve`, explicit `unknown`, and unknown adapters shown as unknown. Hosted platforms are prospective targets, reached later by outbound polling only. Added typed failures with a separate `Environment blocked` warning, artifact-bound approvals and verification, distinct run outcomes, richer handoffs with a resume precondition check, untrusted-text handling for all agent-written fields, and the no-permission-widening and no-supervisor-loop rules. The unblock-latency bar moved to Cut 3B with >=20 eligible decisions per arm (owner confirmed >=20% on 2026-12-26).
 - **Deferred to Later:** four physical stores, the external side-effect ledger, dependency-graph targeted returns, hosted adapters, and OAuth/tunnel monitoring.
-- **Remaining difference:** The earlier Codex review proposed a >=20% margin. v5 carries >=30% as the proposed Cut 3B hurdle, still for the owner to confirm (question 5).
+- **Owner resolution (2026-12-26):** Between the earlier Codex proposal (>=20%) and the Council's provisional >=30% hurdle, the owner confirmed **>=20%** for Cut 3B with >=20 eligible decisions per arm.
