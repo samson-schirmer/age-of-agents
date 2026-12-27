@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, statSync, readFileSync, readdirSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { loadRegistry, buildHud, readOpenCodeUsage, freshnessOf } from '../lib.mjs';
+import { loadRegistry, buildHud, readOpenCodeUsage, freshnessOf, normalizeWeekly } from '../lib.mjs';
 import { createHudServer } from '../credit-hud.mjs';
 
 const NOW = Date.parse('2026-12-26T12:00:00Z');
@@ -92,6 +92,103 @@ test('recommendations', () => {
   assert.match(buildHud([{ id: 'a', dbPath: p, declared: decl(90, 60) }], { now: NOW }).recommendation, /^No recommendation — .*stale/);
   const rec = buildHud([{ id: 'a', label: 'A', dbPath: p, declared: decl(30, 1) }, { id: 'b', label: 'B', dbPath: p, declared: decl(62, 3) }, { id: 'c', label: 'C', dbPath: p, declared: decl(99, 60) }], { now: NOW }).recommendation;
   assert.equal(rec, 'Route next work to B (declared 62% remaining, read 3m ago).');
+});
+
+const normalizedAccount = (id, daily = {}, overrides = {}) => ({
+  id, label: id, harness: 'claude', status: 'ok', tightest: null,
+  usage: { daily, lastActivityAt: null }, ...overrides,
+});
+
+test('normalized weekly quota mode uses and clamps consumed allowance', () => {
+  const rows = normalizeWeekly([
+    normalizedAccount('some', {}, { tightest: { remainingPct: 32 } }),
+    normalizedAccount('over', {}, { tightest: { remainingPct: -10 } }),
+  ], NOW);
+  assert.deepEqual(rows[0].normalizedWeekly, {
+    mode: 'quota', pct: 68, barPct: 68, basisLabel: 'quota', trailing7dTokens: 0,
+  });
+  assert.equal(rows[1].normalizedWeekly.pct, 100);
+  assert.equal(rows[1].normalizedWeekly.barPct, 100);
+});
+
+test('normalized weekly baseline is used with at least two prior buckets and pct at most 150', () => {
+  const daily = {
+    '2026-12-05': { input: 200 },
+    '2026-12-13': { input: 200 },
+    '2026-12-20': { input: 200 },
+  };
+  const row = normalizeWeekly([normalizedAccount('baseline', daily)], NOW)[0].normalizedWeekly;
+  assert.equal(row.mode, 'baseline');
+  assert.equal(row.baselineWeeks, 3);
+  assert.equal(row.baselineTokens, 400 / 3);
+  assert.equal(row.baselinePct, 150);
+  assert.equal(row.pct, 150);
+  assert.equal(row.barPct, 100);
+  assert.equal(row.basisLabel, 'vs own weekly avg');
+});
+
+test('baseline falls back to share with metadata when pct exceeds 150', () => {
+  const daily = {
+    '2026-12-05': { input: 100 },
+    '2026-12-13': { input: 300 },
+    '2026-12-20': { input: 400 },
+  };
+  const row = normalizeWeekly([normalizedAccount('small-baseline', daily)], NOW)[0].normalizedWeekly;
+  assert.equal(row.mode, 'share');
+  assert.equal(row.pct, 100);
+  assert.equal(row.baselineWeeks, 3);
+  assert.equal(row.baselineTokens, 400 / 3);
+  assert.equal(row.baselinePct, 300);
+  assert.equal(row.baselineSkipped, 'baseline too small (>150%)');
+});
+
+test('fewer than two prior buckets falls back to share and share handles a zero denominator', () => {
+  const withZeroHistory = normalizedAccount('old-idle', { '2026-12-01': { sessions: 1 } });
+  const active = normalizedAccount('active', { '2026-12-26': { input: 200 } });
+  const rows = normalizeWeekly([withZeroHistory, active], NOW);
+  assert.equal(rows[0].normalizedWeekly.mode, 'share');
+  assert.equal(rows[0].normalizedWeekly.pct, 0);
+  assert.equal(rows[0].normalizedWeekly.shareDenominator, 200);
+  assert.equal(rows[1].normalizedWeekly.mode, 'share');
+  assert.equal(rows[1].normalizedWeekly.pct, 100);
+  assert.equal(rows[1].normalizedWeekly.baselineWeeks, 0);
+  assert.equal(rows[1].normalizedWeekly.baselinePct, null);
+  assert.equal(rows[1].normalizedWeekly.baselineSkipped, 'fewer than 2 prior weeks');
+  const zero = normalizeWeekly([normalizedAccount('zero')], NOW)[0].normalizedWeekly;
+  assert.equal(zero.mode, 'share');
+  assert.equal(zero.shareDenominator, 0);
+  assert.equal(zero.pct, 0);
+  assert.equal(zero.barPct, 0);
+});
+
+test('known balance without quota or token data uses balance mode', () => {
+  const row = normalizeWeekly([normalizedAccount('balance', {}, {
+    usage: null,
+    credits: { balance: 19.14, currency: 'USD' },
+  })], NOW)[0].normalizedWeekly;
+  assert.deepEqual(row, {
+    mode: 'balance', pct: null, barPct: null, basisLabel: 'available balance', trailing7dTokens: 0,
+  });
+});
+
+test('unavailable snapshots are Fog and excluded from the share denominator', () => {
+  const rows = normalizeWeekly([
+    normalizedAccount('active', { '2026-12-26': { input: 200 } }),
+    normalizedAccount('snapshot', {}, { status: 'unavailable', normalizationUnavailable: true, usage: null }),
+  ], NOW);
+  assert.equal(rows[0].normalizedWeekly.shareDenominator, 200);
+  assert.equal(rows[0].normalizedWeekly.pct, 100);
+  assert.deepEqual(rows[1].normalizedWeekly, {
+    mode: 'unavailable', pct: null, barPct: 0, basisLabel: 'no snapshot', trailing7dTokens: 0,
+  });
+});
+
+test('buildHud exposes normalized rows and an overall basis summary', () => {
+  const p = fixture({ empty: true });
+  const hud = buildHud([{ id: 'idle', dbPath: p, harness: 'opencode' }], { now: NOW });
+  assert.equal(hud.accounts[0].normalizedWeekly.pct, 0);
+  assert.match(hud.normalizationSummary, /Normalized weekly usage \(7d share\)/);
+  assert.match(hud.normalizationSummary, /allowance unavailable for all listed accounts/);
 });
 
 test('server binds 127.0.0.1 and serves valid JSON', async () => {

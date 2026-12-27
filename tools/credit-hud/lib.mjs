@@ -1,10 +1,11 @@
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
-import { readCodexUsage, readClaudeUsage, addDaily, CLASSES, tokenSum, utcDate, DAY_MS } from './adapters.mjs';
+import { readCodexUsage, readClaudeUsage, readSnapshot, addDaily, CLASSES, tokenSum, utcDate, DAY_MS } from './adapters.mjs';
 
 export const DEFAULT_STALE_AFTER_MIN = 15;
 export const USAGE_COLUMNS = ['cost', 'tokens_input', 'tokens_output', 'tokens_reasoning', 'tokens_cache_read', 'tokens_cache_write', 'model', 'time_created', 'time_updated'];
 const ALLOWANCE_HINT = /quota|allowance|remaining|rate_?limit|reset|limit_window/i;
+const SNAPSHOT_HARNESSES = new Set(['snapshot', 'grok-bot', 'google', 'flora']);
 
 export function loadRegistry({ configPath, dbPath, codexDir, claudeDirs, claudeDir, label } = {}) {
   const entries = [];
@@ -122,6 +123,89 @@ export function readOpenCodeUsage(dbPath, now = Date.now(), queryLog = []) {
 const clamp = (v, lo = 0, hi = 100) => Math.min(hi, Math.max(lo, v));
 const round2 = (v) => Math.round(v * 100) / 100;
 const isoOrNull = (ms) => (Number.isFinite(ms) ? new Date(ms).toISOString() : null);
+const utcDayStart = (value) => {
+  const date = new Date(value);
+  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
+};
+
+export function normalizeWeekly(accounts, now = Date.now()) {
+  const trailingStart = utcDayStart(now) - 6 * DAY_MS;
+  const activity = accounts.map((account) => {
+    const daily = account.usage?.daily ?? {};
+    const recordedDays = Object.entries(daily)
+      .filter(([, value]) => Number(value?.sessions || 0) > 0 || tokenSum(value) > 0)
+      .map(([day]) => day)
+      .sort();
+    const trailing7dTokens = Object.entries(daily).reduce((sum, [day, value]) => {
+      const time = Date.parse(`${day}T00:00:00Z`);
+      return time >= trailingStart && time < trailingStart + 7 * DAY_MS ? sum + tokenSum(value) : sum;
+    }, 0);
+    return { account, daily, recordedDays, trailing7dTokens };
+  });
+  const shareDenominator = activity.reduce((sum, item) => item.account.normalizationUnavailable ? sum : sum + item.trailing7dTokens, 0);
+
+  return activity.map(({ account, daily, recordedDays, trailing7dTokens }) => {
+    const knownAllowance = account.tightest && typeof account.tightest.remainingPct === 'number';
+    if (knownAllowance) {
+      const pct = clamp(100 - account.tightest.remainingPct);
+      return { ...account, normalizedWeekly: { mode: 'quota', pct, barPct: pct, basisLabel: 'quota', trailing7dTokens } };
+    }
+
+    if (account.normalizationUnavailable) {
+      return { ...account, normalizedWeekly: { mode: 'unavailable', pct: null, barPct: 0, basisLabel: 'no snapshot', trailing7dTokens: 0 } };
+    }
+
+    if (account.credits && !account.usage) {
+      return { ...account, normalizedWeekly: { mode: 'balance', pct: null, barPct: null, basisLabel: 'available balance', trailing7dTokens: 0 } };
+    }
+
+    const earliestMs = recordedDays.length ? Date.parse(`${recordedDays[0]}T00:00:00Z`) : null;
+    const buckets = [];
+    for (let end = trailingStart; earliestMs !== null && end > earliestMs; end -= 7 * DAY_MS) {
+      const start = end - 7 * DAY_MS;
+      let total = 0;
+      for (const [day, value] of Object.entries(daily)) {
+        const time = Date.parse(`${day}T00:00:00Z`);
+        if (time >= start && time < end) total += tokenSum(value);
+      }
+      buckets.push(total);
+    }
+    const baselineTokens = buckets.length ? buckets.reduce((sum, value) => sum + value, 0) / buckets.length : 0;
+    const baselinePct = baselineTokens > 0 ? trailing7dTokens / baselineTokens * 100 : null;
+    const baselineMetadata = { baselineTokens, baselineWeeks: buckets.length, baselinePct };
+    if (buckets.length >= 2 && baselinePct !== null && baselinePct <= 150) {
+      return {
+        ...account,
+        normalizedWeekly: {
+          mode: 'baseline', pct: baselinePct, barPct: clamp(baselinePct), basisLabel: 'vs own weekly avg',
+          trailing7dTokens, ...baselineMetadata,
+        },
+      };
+    }
+
+    const pct = shareDenominator > 0 ? trailing7dTokens / shareDenominator * 100 : 0;
+    const baselineSkipped = buckets.length < 2 ? 'fewer than 2 prior weeks' : 'baseline too small (>150%)';
+    return {
+      ...account,
+      normalizedWeekly: {
+        mode: 'share', pct, barPct: clamp(pct), basisLabel: '7d share', trailing7dTokens, shareDenominator,
+        ...baselineMetadata, baselineSkipped,
+      },
+    };
+  });
+}
+
+function normalizationSummary(accounts) {
+  const labels = [];
+  for (const mode of ['share', 'baseline', 'balance', 'quota']) {
+    if (!accounts.some((account) => account.normalizedWeekly?.mode === mode)) continue;
+    labels.push(mode === 'share' ? '7d share' : mode === 'baseline' ? 'own baseline' : mode === 'balance' ? 'available balance' : 'known quota');
+  }
+  const allowance = accounts.some((account) => account.tightest && typeof account.tightest.remainingPct === 'number')
+    ? 'known allowance used where available'
+    : 'allowance unavailable for all listed accounts';
+  return `Normalized weekly usage (${labels.join(' / ') || 'no accounts'}) · ${allowance}`;
+}
 
 function parseResetAt(v) {
   if (typeof v === 'number' && Number.isFinite(v)) return isoOrNull(v < 1e12 ? v * 1000 : v);
@@ -256,7 +340,8 @@ export function buildRow(entry, now = Date.now(), staleAfterMin = DEFAULT_STALE_
   if (harness === 'opencode' && entry.dbPath) res = readOpenCodeUsage(entry.dbPath, now, queryLog);
   else if (harness === 'codex' && entry.codexDir) { res = readCodexUsage(entry.codexDir, now); rl = codexSignals(res.rateLimits, now, staleAfterMin); }
   else if (harness === 'claude' && entry.claudeDir) res = readClaudeUsage(entry.claudeDir, now);
-  const observed = [...(rl?.windows ?? []), ...(copilot?.windows ?? [])];
+  else if (SNAPSHOT_HARNESSES.has(harness)) res = readSnapshot(entry.snapshotPath, now, staleAfterMin);
+  const observed = [...(rl?.windows ?? []), ...(res?.windows ?? []), ...(copilot?.windows ?? [])];
   const declared = Array.isArray(entry.declared?.windows) && entry.declared.windows.length ? buildWindows(entry.declared, now, staleAfterMin) : [];
   const windows = [...observed, ...declared];
   if (!windows.length) windows.push(...buildWindows(null, now, staleAfterMin));
@@ -264,10 +349,18 @@ export function buildRow(entry, now = Date.now(), staleAfterMin = DEFAULT_STALE_
   row.tightest = tightestKnown(windows);
   row.unknownWindows = windows.filter((w) => w.remainingPct === null).map((w) => w.windowRef);
   if (rl) { row.plan = rl.plan; row.credits = rl.credits; }
+  if (res?.ok && SNAPSHOT_HARNESSES.has(harness)) {
+    row.plan = res.plan;
+    row.credits = res.credits;
+    row.spendStatus = res.spendStatus;
+    row.spendReason = res.spendReason;
+    row.observedAt = res.observedAt ?? observedAt;
+  }
   if (res?.ok) row.usage = res.usage;
   else if (res) { row.status = 'unavailable'; row.error = res.error; row.usageProvenance = 'unknown'; }
   else if (!observed.length) { row.status = 'unavailable'; row.error = 'no supported data source configured'; }
   else row.usageProvenance = 'unknown';
+  row.normalizationUnavailable = SNAPSHOT_HARNESSES.has(harness) && row.status === 'unavailable';
   row.weekly = buildWeekly(row.usage?.daily, windows, now);
   return row;
 }
@@ -290,7 +383,11 @@ export function recommend(rows, now = Date.now()) {
 }
 
 function finishHud(accounts, now, staleAfterMin) {
-  return { generatedAt: new Date(now).toISOString(), accounts, recommendation: recommend(accounts, now), staleAfterMin };
+  const normalized = normalizeWeekly(accounts, now);
+  return {
+    generatedAt: new Date(now).toISOString(), accounts: normalized, recommendation: recommend(normalized, now),
+    normalizationSummary: normalizationSummary(normalized), staleAfterMin,
+  };
 }
 
 export function buildHud(entries, { now = Date.now(), staleAfterMin = DEFAULT_STALE_AFTER_MIN, queryLog = [] } = {}) {
@@ -313,6 +410,15 @@ export function checkSignals(entries, now = Date.now(), env = process.env) {
     if (e.copilotQuota && typeof e.copilotQuota === 'object') {
       const n = e.copilotQuota.tokenEnvVar;
       out.copilotQuota = { configured: typeof n === 'string' && n.length > 0, envVarSet: typeof n === 'string' && n.length > 0 && !!env[n] };
+    }
+    if (SNAPSHOT_HARNESSES.has(harness)) {
+      const res = readSnapshot(e.snapshotPath, now, DEFAULT_STALE_AFTER_MIN);
+      out.readable = res.ok;
+      out.allowance = res.ok && res.windows.length ? 'snapshot window' : 'unavailable';
+      out.rateLimitSignals = res.ok ? { credits: !!res.credits, windows: res.windows.length } : null;
+      out.lastActivityAt = res.ok ? res.observedAt : null;
+      out.error = res.ok ? null : res.error;
+      return out;
     }
     if (harness === 'codex' || harness === 'claude') {
       const dir = harness === 'codex' ? e.codexDir : e.claudeDir;

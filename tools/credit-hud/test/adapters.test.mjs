@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadRegistry, buildHud, buildHudAsync, checkSignals } from '../lib.mjs';
+import { readSnapshot } from '../adapters.mjs';
 
 const NOW = Date.parse('2026-12-26T12:00:00Z');
 const dirs = [];
@@ -183,4 +184,96 @@ test('checkSignals reports codex/claude/copilot without paths or fetching', () =
   assert.equal(rep[1].sessionCount, 2);
   assert.deepEqual(rep[2].copilotQuota, { configured: true, envVarSet: false });
   assert.ok(!JSON.stringify(rep).includes(tmpdir()));
+});
+
+test('snapshot: usedPct builds quota usage and carries credits, plan, tokens, and freshness', () => {
+  const path = join(tmp(), 'snapshot.json');
+  writeFileSync(path, JSON.stringify({
+    plan: 'local-pro', usedPct: 37, resetAt: '2026-12-30T00:00:00Z', observedAt: '2026-12-26T11:55:00Z',
+    provenance: 'observed', credits: { balance: 1234 }, weeklyTokens: 700,
+  }));
+  const a = buildHud([{ id: 'g1', label: 'Grok Bot -1', harness: 'grok-bot', snapshotPath: path, optIn: true }], { now: NOW }).accounts[0];
+  assert.equal(a.status, 'ok');
+  assert.equal(a.tightest.remainingPct, 63);
+  assert.equal(a.tightest.provenance, 'observed');
+  assert.equal(a.tightest.freshness, 'fresh');
+  assert.equal(a.normalizedWeekly.mode, 'quota');
+  assert.equal(a.normalizedWeekly.pct, 37);
+  assert.equal(a.normalizedWeekly.trailing7dTokens, 700);
+  assert.equal(a.plan, 'local-pro');
+  assert.equal(a.credits.balance, 1234);
+  assert.equal(a.usage.daily['2026-12-26'].input, 700);
+});
+
+test('snapshot: remainingPct wins and daily tokens are retained', () => {
+  const path = join(tmp(), 'snapshot.json');
+  writeFileSync(path, JSON.stringify({
+    usedPct: 90, remainingPct: 25, observedAt: '2026-12-26T10:00:00Z',
+    daily: { '2026-12-25': 300, bad: 999, '2026-12-26': 0 },
+  }));
+  const direct = readSnapshot(path, NOW);
+  assert.equal(direct.windows[0].remainingPct, 25);
+  assert.equal(direct.windows[0].provenance, 'declared');
+  assert.deepEqual(Object.keys(direct.usage.daily), ['2026-12-25', '2026-12-26']);
+  const alias = buildHud([{ id: 'google', harness: 'google', snapshotPath: path, optIn: true }], { now: NOW }).accounts[0];
+  assert.equal(alias.normalizedWeekly.mode, 'quota');
+  assert.equal(alias.normalizedWeekly.pct, 75);
+});
+
+test('snapshot: USD balance-only account carries spend status and uses balance mode', () => {
+  const path = join(tmp(), 'snapshot.json');
+  writeFileSync(path, JSON.stringify({
+    credits: { balance: 19.14, currency: 'USD', kind: 'available_cost' },
+    spendStatus: 'unavailable', spendReason: 'entitlement_missing',
+    observedAt: '2026-12-26T11:55:00Z', provenance: 'observed',
+  }));
+  const direct = readSnapshot(path, NOW);
+  assert.equal(direct.credits.display, '$19.14');
+  assert.equal(direct.credits.currency, 'USD');
+  assert.equal(direct.spendStatus, 'unavailable');
+  assert.equal(direct.spendReason, 'entitlement_missing');
+  const account = buildHud([{ id: 'flora', harness: 'flora', snapshotPath: path, optIn: true }], { now: NOW }).accounts[0];
+  assert.equal(account.normalizedWeekly.mode, 'balance');
+  assert.equal(account.spendStatus, 'unavailable');
+  assert.equal(account.spendReason, 'entitlement_missing');
+});
+
+test('snapshot: missing path or file and invalid JSON are unavailable without invented values or path leaks', () => {
+  const root = tmp();
+  const missing = join(root, 'private-name.json');
+  const invalid = join(root, 'broken.json');
+  writeFileSync(invalid, '{broken');
+  for (const entry of [
+    { id: 'none', harness: 'snapshot', optIn: true },
+    { id: 'missing', harness: 'flora', snapshotPath: missing, optIn: true },
+    { id: 'invalid', harness: 'snapshot', snapshotPath: invalid, optIn: true },
+  ]) {
+    const a = buildHud([entry], { now: NOW }).accounts[0];
+    assert.equal(a.status, 'unavailable');
+    assert.equal(a.error, 'no local snapshot');
+    assert.equal(a.tightest, null);
+    assert.equal(a.usage, null);
+    assert.equal(a.normalizedWeekly.mode, 'unavailable');
+    assert.equal(a.normalizedWeekly.pct, null);
+    assert.ok(!JSON.stringify(a).includes(root));
+  }
+});
+
+test('snapshot registry and signal check retain aliases and report local state', () => {
+  const root = tmp();
+  const snapshot = join(root, 'snapshot.json');
+  const config = join(root, 'config.json');
+  writeFileSync(snapshot, JSON.stringify({ credits: 12, observedAt: '2026-12-26T11:50:00Z' }));
+  writeFileSync(config, JSON.stringify({ accounts: [
+    { id: 'g', harness: 'grok-bot', snapshotPath: snapshot, optIn: true },
+    { id: 'f', harness: 'flora', optIn: true },
+  ] }));
+  const entries = loadRegistry({ configPath: config });
+  assert.deepEqual(entries.map((entry) => entry.id), ['g', 'f']);
+  const report = checkSignals(entries, NOW);
+  assert.equal(report[0].readable, true);
+  assert.deepEqual(report[0].rateLimitSignals, { credits: true, windows: 0 });
+  assert.equal(report[1].readable, false);
+  assert.equal(report[1].error, 'no local snapshot');
+  assert.ok(!JSON.stringify(report).includes(root));
 });

@@ -7,6 +7,12 @@ export const emptyTokens = () => ({ input: 0, output: 0, reasoning: 0, cacheRead
 export const tokenSum = (t) => CLASSES.reduce((s, k) => s + (t[k] || 0), 0);
 export const utcDate = (ms) => new Date(ms).toISOString().slice(0, 10);
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
+const snapshotNumber = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
+const snapshotPct = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100 ? v : null);
+const snapshotIso = (v) => {
+  const parsed = typeof v === 'string' ? Date.parse(v) : NaN;
+  return Number.isNaN(parsed) ? null : new Date(parsed).toISOString();
+};
 
 export function addTokens(a, b) { for (const k of CLASSES) a[k] += b[k] || 0; return a; }
 
@@ -142,4 +148,62 @@ export function readClaudeUsage(claudeDir, now = Date.now()) {
   for (const e of by.values()) { e.sessions = e.keys.size; delete e.keys; }
   const usage = summarize([...sess.values()], daily, tokens, by, now);
   return { ok: true, files: files.length, usage };
+}
+
+export function readSnapshot(snapshotPath, now = Date.now(), staleAfterMin = 15) {
+  if (typeof snapshotPath !== 'string' || !snapshotPath) return { ok: false, error: 'no local snapshot' };
+  let snapshot;
+  try {
+    snapshot = JSON.parse(readFileSync(snapshotPath, 'utf8'));
+  } catch {
+    return { ok: false, error: 'no local snapshot' };
+  }
+  if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) return { ok: false, error: 'no local snapshot' };
+
+  const observedAt = snapshotIso(snapshot.observedAt);
+  const provenance = snapshot.provenance === 'observed' || snapshot.provenance === 'declared' ? snapshot.provenance : 'declared';
+  const remaining = snapshotPct(snapshot.remainingPct);
+  const used = snapshotPct(snapshot.usedPct);
+  const remainingPct = remaining ?? (used === null ? null : 100 - used);
+  const freshness = observedAt && now - Date.parse(observedAt) <= staleAfterMin * 60000 ? 'fresh' : observedAt ? 'stale' : 'unknown';
+  const windows = remainingPct === null ? [] : [{
+    windowRef: 'weekly', remainingPct, resetAt: snapshotIso(snapshot.resetAt), provenance, observedAt, freshness,
+  }];
+
+  const daily = {};
+  if (snapshot.daily && typeof snapshot.daily === 'object' && !Array.isArray(snapshot.daily)) {
+    for (const [day, value] of Object.entries(snapshot.daily)) {
+      const tokens = snapshotNumber(value);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(Date.parse(`${day}T00:00:00Z`)) || tokens === null) continue;
+      daily[day] = { sessions: 0, input: tokens, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 };
+    }
+  }
+  const weeklyTokens = snapshotNumber(snapshot.weeklyTokens);
+  if (weeklyTokens !== null && Object.keys(daily).length === 0) {
+    const day = utcDate(observedAt ? Date.parse(observedAt) : now);
+    daily[day] = { sessions: 0, input: weeklyTokens, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 };
+  }
+  const total = Object.values(daily).reduce((sum, value) => sum + tokenSum(value), 0);
+  const hasTokenData = weeklyTokens !== null || Object.keys(daily).length > 0;
+  const usage = hasTokenData ? {
+    sessions: 0, sessionsLast24h: 0, sessionsLast7d: 0,
+    tokens: { input: total, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 },
+    cost: null, lastActivityAt: observedAt, byModel: [], daily,
+  } : null;
+
+  const creditValue = typeof snapshot.credits === 'number' ? snapshot.credits : snapshot.credits?.balance;
+  const balance = snapshotNumber(creditValue);
+  const currency = typeof snapshot.credits?.currency === 'string' ? snapshot.credits.currency.toUpperCase() : null;
+  const credits = balance === null ? null : {
+    balance, currency, unlimited: false, hasCredits: true,
+    display: currency === 'USD'
+      ? `$${balance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+      : `${balance.toLocaleString('en-US', { maximumFractionDigits: 2 })} credits`,
+    provenance, observedAt, freshness,
+  };
+  const plan = typeof snapshot.plan === 'string' && snapshot.plan ? snapshot.plan : null;
+  if (!windows.length && !usage && !credits && !plan) return { ok: false, error: 'no local snapshot' };
+  const spendStatus = typeof snapshot.spendStatus === 'string' && snapshot.spendStatus ? snapshot.spendStatus : null;
+  const spendReason = typeof snapshot.spendReason === 'string' && snapshot.spendReason ? snapshot.spendReason : null;
+  return { ok: true, windows, usage, credits, plan, observedAt, spendStatus, spendReason };
 }
