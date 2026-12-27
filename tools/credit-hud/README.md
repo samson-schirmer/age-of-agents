@@ -17,6 +17,17 @@ node tools/credit-hud/credit-hud.mjs --help
 Open `http://127.0.0.1:8791/`. `/api/hud` returns the JSON the page renders.
 `CREDIT_HUD_CONFIG=<path>` may replace `--config`; `--stale-after-min` (default 15) sets reading-age decay.
 
+The page is a compact top HUD whose account silos form a side-by-side vertical
+bar chart: tank, one-line account/state label, then one-line value/activity.
+Known allowances fill bottom-up as percent remaining; credit balances use an
+open, dashed-cap tank because no ceiling is known; unavailable allowances use a
+hatched `Fog` tank and never imply zero percent. Select a silo to open the single
+shared details drawer for allowance provenance, reading/reset age, UTC daily
+usage scaled to that account's own seven-day peak, token classes by model,
+errors, and account notes. Re-select it, click outside, or press Escape to close;
+Left/Right Arrow moves between silos. Accounts remain separate and the open
+drawer survives the 30-second refresh.
+
 Flags: `--opencode-db`, `--codex-dir`, `--claude-dir` (repeatable), `--label` (applies when exactly one source flag is given).
 
 ## Config (per machine, all paths are placeholders)

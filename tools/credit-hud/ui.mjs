@@ -1,57 +1,155 @@
+export function gaugeKind(account) {
+  if (account?.status === 'unavailable') return 'fog';
+  if (account?.tightest && typeof account.tightest.remainingPct === 'number') return 'quota';
+  if (account?.credits) return 'credits';
+  return 'fog';
+}
+
+export function describeAccount(account, now = Date.now()) {
+  const known = account?.tightest && typeof account.tightest.remainingPct === 'number'
+    ? account.tightest
+    : null;
+  const age = (timestamp) => {
+    const parsed = Date.parse(timestamp);
+    if (!timestamp || Number.isNaN(parsed)) return null;
+    const minutes = Math.max(0, Math.round((now - parsed) / 60000));
+    if (minutes < 1) return 'now';
+    if (minutes < 60) return `${minutes}m ago`;
+    if (minutes < 1440) return `${Math.round(minutes / 60)}h ago`;
+    return `${Math.round(minutes / 1440)}d ago`;
+  };
+  const countdown = (timestamp) => {
+    const parsed = Date.parse(timestamp);
+    if (!timestamp || Number.isNaN(parsed)) return '?';
+    const minutes = Math.round((parsed - now) / 60000);
+    if (minutes <= 0) return 'passed';
+    if (minutes < 60) return `${minutes}m`;
+    if (minutes < 1440) return `${Math.round(minutes / 60)}h`;
+    return `${Math.round(minutes / 1440)}d`;
+  };
+  const compact = (value) => Number(value || 0).toLocaleString('en-US', {
+    notation: 'compact',
+    maximumFractionDigits: 0,
+  });
+  const kind = gaugeKind(account);
+  let state = 'fog';
+  let glyph = '◌';
+  let stateLabel = 'Fog or unavailable';
+  if (account?.status === 'unavailable') {
+    return { kind, state, glyph, stateLabel, value: 'Fog', detail: 'unread', bottom: 'Fog · unread', known: null };
+  }
+  if (known) {
+    if (known.freshness === 'stale') {
+      state = 'stale'; glyph = '◐'; stateLabel = 'Stale reading';
+    } else {
+      state = 'observed'; glyph = '●'; stateLabel = 'Observed reading';
+    }
+    return {
+      state,
+      glyph,
+      stateLabel,
+      kind,
+      value: `${known.remainingPct}% left`,
+      detail: known.resetAt ? `reset ${countdown(known.resetAt)}` : 'reset ?',
+      bottom: `${known.remainingPct}% left · ${known.resetAt ? countdown(known.resetAt) : 'reset ?'}`,
+      known,
+    };
+  }
+  if (account?.credits) {
+    if (account.credits.freshness === 'stale') {
+      state = 'stale'; glyph = '◐'; stateLabel = 'Stale credit reading';
+    } else {
+      state = 'observed'; glyph = '●'; stateLabel = 'Observed credit reading';
+    }
+    const creditText = account.credits.unlimited
+      ? 'Unlimited cr'
+      : `${Number(account.credits.balance || 0).toLocaleString('en-US', { maximumFractionDigits: 0 })} cr`;
+    return {
+      state,
+      glyph,
+      stateLabel,
+      kind,
+      value: creditText,
+      detail: account.credits.freshness === 'stale' && now - Date.parse(account.credits.observedAt) > 3600000 ? age(account.credits.observedAt) || 'age ?' : '',
+      bottom: `${creditText} · ${age(account.credits.observedAt) || 'age ?'}`,
+      known: null,
+    };
+  }
+  const weekly = account?.weekly;
+  if (weekly?.peakTokens > 0) {
+    const latest = weekly.days?.[weekly.days.length - 1];
+    return {
+      state,
+      glyph,
+      stateLabel,
+      kind,
+      value: 'Fog',
+      detail: `${compact(latest?.tokens)}/d`,
+      bottom: `Fog · ${compact(latest?.tokens)}/d`,
+      known: null,
+    };
+  }
+  const last = account?.usage?.lastActivityAt;
+  const parsedLast = Date.parse(last);
+  const idleDays = last && !Number.isNaN(parsedLast) ? Math.max(0, Math.floor((now - parsedLast) / 86400000)) : null;
+  return {
+    state,
+    glyph,
+    stateLabel,
+    kind,
+    value: 'Fog',
+    detail: idleDays === null ? 'no 7d data' : `idle ${idleDays}d`,
+    bottom: idleDays === null ? 'Fog · no 7d data' : `Fog · idle ${idleDays}d`,
+    known: null,
+  };
+}
+
+const describeAccountSource = describeAccount.toString();
+const gaugeKindSource = gaugeKind.toString();
+
 export const PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Credit HUD</title><style>
-:root{color-scheme:dark;--bg:#0f1218;--card:#181d27;--fg:#e8ecf3;--mut:#a9b3c4;--line:#2c3443;--ok:#7ddf9b;--warn:#f2c36b}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums;padding:20px;max-width:1000px;margin-inline:auto}
-h1{font-size:20px;margin:0 0 4px}.sub{color:var(--mut);margin:0 0 16px}
-.rec{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--warn);padding:12px 14px;border-radius:6px;margin-bottom:16px;font-weight:600}
-.row{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px;margin-bottom:12px}
-.head{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.alias{font-weight:700;font-size:17px}
-.chip{border:1px solid currentColor;border-radius:999px;padding:1px 9px;font-size:12px;font-weight:600}
-.c-declared{color:#8fc7ff}.c-observed{color:var(--ok)}.c-unknown,.c-unavailable{color:var(--warn)}
-.bar{height:16px;border-radius:4px;border:1px solid var(--line);overflow:hidden;min-width:140px;flex:1;background:#0b0e13}
-.fill{height:100%;background:#8fc7ff}.fog{height:100%;background:repeating-linear-gradient(45deg,#3a4354 0 6px,#232a37 6px 12px)}
-.pct{font-weight:700;min-width:90px}.mut{color:var(--mut)}
-table{border-collapse:collapse;width:100%;margin-top:10px;font-size:13px}th,td{text-align:left;padding:3px 8px 3px 0;border-bottom:1px solid var(--line)}td.n,th.n{text-align:right}
-details summary{cursor:pointer;margin-top:8px;color:var(--mut)}summary:focus-visible,button:focus-visible{outline:2px solid #8fc7ff}
-.err{color:var(--warn)}
-.wk{margin-top:10px}.wkl{font-weight:600;font-size:13px}.chart{display:flex;gap:6px;align-items:flex-end;margin:6px 0 2px}
-.col{flex:1;min-width:34px;text-align:center;font-size:12px}.plot{height:56px;display:flex;align-items:flex-end;border-bottom:1px solid var(--line)}
-.vb{width:100%;background:#8fc7ff;border-radius:3px 3px 0 0;min-height:2px}.vb.z{background:#5b6578}.col .v{color:var(--fg)}.col .d{color:var(--mut)}
-</style></head><body><main><h1>Credit HUD</h1><p class="sub">Read-only, advisory. Accounts are never pooled. <span id="gen"></span></p>
-<div class="rec" id="rec" role="status" aria-live="polite">Loading…</div><div id="rows"></div></main><script>
-const $=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
-const n=v=>Number(v).toLocaleString();
-function ago(ts,now){if(!ts)return null;const m=Math.max(0,Math.round((now-Date.parse(ts))/60000));return m<1?'just now':m<60?m+'m ago':m<1440?Math.round(m/60)+'h ago':Math.round(m/1440)+'d ago'}
-function cd(ts,now){if(!ts)return 'reset unknown';const m=Math.round((Date.parse(ts)-now)/60000);if(m<=0)return 'reset passed';return 'resets in '+(m<60?m+'m':m<1440?Math.round(m/60)+'h':Math.round(m/1440)+'d')}
-function weekly(k){const w=$('div','wk');w.append($('div','wkl',k.label));
-if(k.note)w.append($('div','mut',k.note));
-const c=$('div','chart');c.setAttribute('role','group');c.setAttribute('aria-label','Daily tokens, last 7 days, UTC');
-for(const d of k.days){const col=$('div','col');const t=d.date+' UTC: '+n(d.tokens)+' tokens, '+n(d.sessions)+' sessions';col.title=t;col.setAttribute('aria-label',t);col.setAttribute('role','img');
-const p=$('div','plot');const b=$('div',d.tokens>0?'vb':'vb z');b.style.height=(k.peakTokens>0?Math.max(2,Math.round(d.tokens/k.peakTokens*56)):2)+'px';p.append(b);
-col.append(p,$('div','v',d.tokens.toLocaleString(undefined,{notation:'compact'})),$('div','d',d.date.slice(5)));c.append(col)}
-w.append(c,$('div','mut','Dates are UTC days. Bars are tokens per day, never a share of quota.'));return w}
-function render(d){const now=Date.parse(d.generatedAt);document.getElementById('gen').textContent='Updated '+d.generatedAt;
-document.getElementById('rec').textContent=d.recommendation;const box=document.getElementById('rows');box.replaceChildren();
-if(!d.accounts.length){const e=$('div','row');e.append($('strong',null,'No accounts opted in.'),$('p','mut','Nothing is scanned or read. Add an account with optIn: true in a config file (--config) or pass --opencode-db <path>.'));box.append(e);return}
-for(const a of d.accounts){const r=$('section','row');r.setAttribute('aria-label',a.label);const h=$('div','head');h.append($('span','alias',a.label));
-const w=a.tightest||a.windows[0];const known=w.remainingPct!==null;const stale=known&&w.freshness==='stale';
-h.append($('span','pct',known?w.remainingPct+'%':(a.credits?a.credits.display:(a.status!=='ok'?'Unknown · unread':'Allowance unavailable'))));
-if(a.plan)h.append($('span','chip c-observed','plan: '+a.plan));
-const bar=$('div','bar');bar.setAttribute('role','img');bar.setAttribute('aria-label',known?w.remainingPct+' percent remaining':'allowance unknown');
-const f=$('div',known&&!stale?'fill':'fog');if(known&&!stale)f.style.width=w.remainingPct+'%';else if(known){f.style.width=w.remainingPct+'%'}bar.append(f);h.append(bar);
-if(stale)h.append($('span','chip c-unknown','Stale'));
-const prov=known?w.provenance:(a.credits?'observed':(a.status!=='ok'?'unknown':'unavailable'));h.append($('span','chip c-'+prov,prov));
-h.append($('span','mut',ago(known?w.observedAt:(a.credits?a.credits.observedAt:null),now)||'no reading time'),$('span','mut',cd(w.resetAt,now)));r.append(h);
-for(const t of a.notes||[])r.append($('div','mut',t));
-if(a.unknownWindows.length&&known)r.append($('div','mut','Unknown windows: '+a.unknownWindows.join(', ')));
-const u=$('div','mut');u.append($('span','chip c-observed','observed'));
-if(a.status!=='ok'){u.append(' ');u.append($('span','err','Unknown · unread — '+a.error));r.append(u);r.append(weekly(a.weekly));box.append(r);continue}
-if(!a.usage){r.append(weekly(a.weekly));box.append(r);continue}
-else{const x=a.usage;u.append(' usage read '+ago(a.observedAt,now)+' · '+n(x.sessions)+' sessions ('+n(x.sessionsLast24h)+' in 24h, '+n(x.sessionsLast7d)+' in 7d) · '+(typeof x.cost==='number'?'cost '+x.cost.toFixed(2)+' · ':'')+'last activity '+(ago(x.lastActivityAt,now)||'never'));
-const t=document.createElement('table');t.innerHTML='<thead><tr><th>Provider / model</th><th class=n>Sessions</th><th class=n>Input</th><th class=n>Output</th><th class=n>Reasoning</th><th class=n>Cache read</th><th class=n>Cache write</th></tr></thead>';const tb=document.createElement('tbody');
-const row=(l,s,k)=>{const tr=document.createElement('tr');const c=$('td',null,l);tr.append(c);for(const v of [s,k.input,k.output,k.reasoning,k.cacheRead,k.cacheWrite])tr.append($('td','n',n(v)));tb.append(tr)};
-row('All models',x.sessions,x.tokens);for(const m of x.byModel)row(m.provider+' / '+m.model,m.sessions,m.tokens);t.append(tb);
-const dt=$('details');dt.append($('summary',null,'Token classes by model'),t);r.append(u,weekly(a.weekly),dt);box.append(r);continue}
-r.append(u);box.append(r)}}
-async function tick(){try{const r=await fetch('/api/hud',{cache:'no-store'});render(await r.json())}catch(e){document.getElementById('rec').textContent='HUD server unreachable.'}}
+:root{color-scheme:dark;--hud:#0B0F17;--cell:#111724;--hover:#161E2E;--open:#1A2438;--drawer:#0F1522;--line:#222B3B;--rail:#1C2230;--primary:#F1F5F9;--secondary:#94A3B8;--muted:#7C8CA3;--green:#34D399;--amber:#F59E0B;--red:#F87171;--blue:#60A5FA;--blue-today:#93C5FD}
+*{box-sizing:border-box}html,body{margin:0;min-width:0;background:var(--hud);color:var(--primary);font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}button{font:inherit;font-variant-numeric:tabular-nums}.hud{width:100%;background:var(--hud);border-bottom:1px solid var(--line)}
+.account-strip{position:relative;min-height:76px;display:flex;flex-wrap:wrap;align-items:stretch;align-content:center;gap:5px;padding:4px 142px 4px 10px}.account-cell{position:relative;min-width:108px;min-height:68px;flex:0 1 132px;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:0;padding:3px 5px 2px;border:1px solid var(--line);border-radius:5px;background:var(--cell);color:inherit;text-align:center;cursor:pointer}.account-cell:hover{background:var(--hover)}.account-cell[aria-expanded="true"]{background:var(--open);border-color:#3B82F6}.account-cell:focus-visible,.legend-button:focus-visible{outline:2px solid #93C5FD;outline-offset:2px}
+.identity{width:100%;min-width:0}.account-name,.gauge-value{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.account-name{font-size:11px;line-height:13px;font-weight:600;color:var(--primary)}.state-glyph{display:inline-block;margin-left:3px}.state-observed{color:var(--green)}.state-stale{color:var(--amber)}.state-fog{color:var(--secondary)}.gauge-value{font-size:10px;line-height:12px;color:var(--secondary)}.visually-hidden{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.vertical-gauge{width:34px;height:40px;display:flex;align-items:flex-end;justify-content:center}.gauge-tank{position:relative;width:30px;height:40px;border-radius:3px 3px 2px 2px;overflow:hidden}.vertical-gauge.quota .gauge-tank{background:#1E293B}.gauge-fill{position:absolute;inset:auto 0 0;min-height:2px}.vertical-gauge.credits .gauge-tank{height:38px;border:2px solid var(--blue);border-top-style:dashed;background:var(--blue);box-shadow:inset 0 0 0 1px #93C5FD66;overflow:visible}.vertical-gauge.fog .gauge-tank{border:1px solid #334155;background:repeating-linear-gradient(-45deg,#1E293B 0 4px,#141B29 4px 8px)}.chevron{position:absolute;right:3px;bottom:2px;width:8px;height:8px;color:#64748B;transition:transform 150ms ease}.account-cell[aria-expanded="true"] .chevron{transform:rotate(180deg)}
+.strip-meta{position:absolute;right:10px;top:50%;transform:translateY(-50%);display:flex;align-items:center;gap:5px;color:var(--muted);font-size:10px;line-height:16px;white-space:nowrap}.legend{position:relative}.legend-button{width:18px;height:18px;padding:0;border:1px solid #334155;border-radius:50%;background:transparent;color:var(--secondary);cursor:help}.legend-tip{display:none;position:absolute;z-index:5;right:0;top:24px;width:310px;padding:7px 9px;border:1px solid #334155;border-radius:4px;background:#111827;color:var(--primary);font-size:11px;line-height:15px;white-space:normal;box-shadow:0 8px 24px #0008}.legend:hover .legend-tip,.legend:focus-within .legend-tip{display:block}
+.status-rail{height:24px;display:flex;align-items:center;gap:8px;padding:0 12px;border-top:1px solid var(--rail);font-size:11px;color:var(--secondary)}.rail-accent{width:3px;height:14px;flex:0 0 3px;background:var(--amber)}.status-rail.recommended .rail-accent{background:var(--green)}.status-rail.fogged .rail-accent{background:#64748B}.recommendation{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.drawer{display:none;max-height:280px;overflow-y:auto;padding:12px 14px;background:var(--drawer);border-top:1px solid #3B82F6}.drawer.open{display:block}.meta-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:12px}.meta-item{position:relative;min-width:0;padding:7px 9px;border:1px solid var(--line);border-radius:4px;background:#111724}.meta-item.fog::before{content:"";position:absolute;inset:0 0 auto;height:2px;background:repeating-linear-gradient(-45deg,#1E293B 0 4px,#141B29 4px 8px)}.meta-label{font-size:10px;line-height:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}.meta-value{margin-top:2px;font-size:12px;line-height:16px;color:var(--primary);overflow-wrap:anywhere}.chip{display:inline-flex;align-items:center;gap:5px;margin-left:5px;padding:1px 6px;border:1px solid #334155;border-radius:999px;font-size:10px;line-height:14px}.chip.observed{color:#A7F3D0}.chip.stale{color:#FDE68A}.chip.unavailable{color:var(--secondary)}.chip.error{color:var(--red)}
+.expanded-chart{display:flex;align-items:flex-end;gap:6px;height:88px;margin-top:8px}.day-column{flex:1;min-width:0;text-align:center}.day-plot{height:64px;display:flex;align-items:flex-end;border-bottom:1px solid #334155}.day-bar{width:100%;min-height:2px;border-radius:2px 2px 0 0;background:var(--blue)}.day-column:last-child .day-bar{background:var(--blue-today)}.day-value{font-size:10px;line-height:12px;color:var(--primary);overflow:hidden;text-overflow:ellipsis}.day-label{font-size:9px;line-height:12px;color:var(--muted)}.caption,.notes,.error-line{margin-top:6px;font-size:11px;line-height:15px;color:var(--muted)}.error-line{color:#FCA5A5}
+.model-table{width:100%;margin-top:12px;border-collapse:collapse;font-size:11px}.model-table th,.model-table td{padding:4px 7px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}.model-table th:first-child,.model-table td:first-child{text-align:left;white-space:normal}.model-table th{color:var(--muted);font-weight:600}.model-table td{color:var(--secondary)}.model-table .total td{color:var(--primary);font-weight:600}
+@media(max-width:720px){.account-strip{padding-right:10px}.strip-meta{position:static;transform:none;width:100%;justify-content:flex-end;order:2}.meta-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:480px){.account-cell{flex:1 1 108px}.meta-grid{grid-template-columns:1fr}.model-table{font-size:10px}.model-table th,.model-table td{padding-inline:3px}}
+</style></head><body><main class="hud" aria-label="Credit HUD"><section class="account-strip" id="account-strip" aria-label="Account silos"><div class="strip-meta"><span id="updated">Updated --:-- UTC</span><span class="legend"><button class="legend-button" type="button" aria-describedby="legend-tip" title="Gauge legend">?</button><span class="legend-tip" id="legend-tip" role="tooltip">Vertical bars: % left only when an allowance is known · credits bars have no ceiling · hatched = Fog (allowance unavailable) · 7d bars in details scale to own peak</span></span></div></section><div class="status-rail" id="status-rail" role="status" aria-live="polite"><span class="rail-accent" aria-hidden="true"></span><span class="recommendation" id="recommendation">Loading…</span></div><section class="drawer" id="account-drawer" aria-label="Account details"></section></main><script>
+const gaugeKind=${gaugeKindSource};
+const describeAccount=${describeAccountSource};
+const make=(tag,className,text)=>{const element=document.createElement(tag);if(className)element.className=className;if(text!==undefined&&text!==null)element.textContent=text;return element};
+const number=(value)=>Number(value||0).toLocaleString('en-US');
+const compact=(value)=>Number(value||0).toLocaleString('en-US',{notation:'compact',maximumFractionDigits:1});
+const tokenTotal=(tokens)=>['input','output','reasoning','cacheRead','cacheWrite'].reduce((sum,key)=>sum+Number(tokens?.[key]||0),0);
+let hudData=null;
+let openAccountId=null;
+let cellButtons=[];
+const strip=document.getElementById('account-strip');
+const drawer=document.getElementById('account-drawer');
+const recommendation=document.getElementById('recommendation');
+const rail=document.getElementById('status-rail');
+const updated=document.getElementById('updated');
+
+function age(timestamp,now){if(!timestamp)return 'unknown';const parsed=Date.parse(timestamp);if(Number.isNaN(parsed))return 'unknown';const minutes=Math.max(0,Math.round((now-parsed)/60000));if(minutes<1)return 'now';if(minutes<60)return minutes+'m ago';if(minutes<1440)return Math.round(minutes/60)+'h ago';return Math.round(minutes/1440)+'d ago'}
+function countdown(timestamp,now){if(!timestamp)return 'reset ?';const parsed=Date.parse(timestamp);if(Number.isNaN(parsed))return 'reset ?';const minutes=Math.round((parsed-now)/60000);if(minutes<=0)return 'reset passed';if(minutes<60)return minutes+'m';if(minutes<1440)return Math.round(minutes/60)+'h';return Math.round(minutes/1440)+'d'}
+function stateChip(summary,isError){const chip=make('span','chip '+(isError?'error':summary.state==='fog'?'unavailable':summary.state));chip.append(make('span',null,isError?'!':summary.glyph),make('span',null,isError?'Error':summary.state==='fog'?'Fog / Unavailable':summary.state==='stale'?'Stale':'Observed'));return chip}
+function verticalGauge(summary){const gauge=make('span','vertical-gauge '+summary.kind);gauge.setAttribute('aria-hidden','true');const tank=make('span','gauge-tank');if(summary.kind==='quota'){const pct=Math.max(0,Math.min(100,summary.known.remainingPct));const fill=make('span','gauge-fill');fill.style.height=pct+'%';fill.style.background=pct>40?'#34D399':pct>=15?'#F59E0B':'#F87171';tank.append(fill)}gauge.append(tank);return gauge}
+function accountButton(account,index,now){const summary=describeAccount(account,now);const button=make('button','account-cell gauge-'+summary.kind);button.type='button';button.dataset.accountId=account.id;button.setAttribute('aria-expanded',String(openAccountId===account.id));button.setAttribute('aria-controls','account-drawer');button.setAttribute('aria-label',account.label+', '+summary.stateLabel+', '+summary.bottom);const identity=make('span','identity');const name=make('span','account-name',account.label);const glyph=make('span','state-glyph state-'+summary.state,summary.glyph);glyph.setAttribute('aria-hidden','true');name.append(glyph,make('span','visually-hidden',' '+summary.stateLabel));const value=summary.kind==='fog'?summary.glyph+' '+summary.bottom:summary.kind==='credits'&&summary.detail?summary.value+' · '+summary.glyph+' '+summary.detail:summary.value;identity.append(name,make('span','gauge-value',value));const chevron=document.createElementNS('http://www.w3.org/2000/svg','svg');chevron.setAttribute('class','chevron');chevron.setAttribute('viewBox','0 0 12 12');chevron.setAttribute('aria-hidden','true');const path=document.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('d','M2 4l4 4 4-4');path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width','1.5');chevron.append(path);button.append(verticalGauge(summary),identity,chevron);button.addEventListener('click',()=>toggleDrawer(account.id));button.addEventListener('keydown',(event)=>navigateCells(event,index));return button}
+function metaItem(label,value,className){const item=make('div','meta-item'+(className?' '+className:''));item.append(make('div','meta-label',label),make('div','meta-value',value));return item}
+function expandedChart(account){const wrap=make('div');const chart=make('div','expanded-chart');chart.setAttribute('role','img');chart.setAttribute('aria-label','Daily token usage for seven UTC days');const peak=Number(account.weekly?.peakTokens||0);for(const day of account.weekly?.days||[]){const col=make('div','day-column');const plot=make('div','day-plot');const bar=make('div','day-bar');bar.style.height=(day.tokens>0&&peak>0?Math.max(2,Math.round(day.tokens/peak*64)):2)+'px';plot.append(bar);col.title=day.date+' UTC: '+number(day.tokens)+' tokens, '+number(day.sessions)+' sessions';col.append(plot,make('div','day-value',number(day.tokens)),make('div','day-label',day.date.slice(5)));chart.append(col)}wrap.append(chart);const quota=account.weekly?.quota;if(account.weekly?.mode==='quota'&&quota){wrap.append(make('div','caption',"Daily usage bars scaled to this account's own 7d peak; per-day allowance history is not recorded. Current "+quota.windowRef+' allowance is '+quota.remainingPct+'% remaining.'))}else{wrap.append(make('div','caption',"Usage bars scaled to this account's own 7d peak; not a share of quota."))}return wrap}
+function modelTable(account){const table=make('table','model-table');const head=make('thead');const header=make('tr');for(const label of ['Model','Input','Cached','Output','Reasoning','Total'])header.append(make('th',null,label));head.append(header);const body=make('tbody');const appendRow=(label,tokens,className)=>{const row=make('tr',className);const cached=Number(tokens?.cacheRead||0)+Number(tokens?.cacheWrite||0);for(const value of [label,number(tokens?.input),number(cached),number(tokens?.output),number(tokens?.reasoning),number(tokenTotal(tokens))])row.append(make('td',null,value));body.append(row)};if(account.usage){appendRow('All models',account.usage.tokens,'total');for(const model of account.usage.byModel||[])appendRow((model.provider||'unknown')+' / '+(model.model||'unknown'),model.tokens)}else{const row=make('tr');const cell=make('td',null,'No model usage available');cell.colSpan=6;row.append(cell);body.append(row)}table.append(head,body);return table}
+function renderDrawer(account,now){drawer.replaceChildren();if(!account){drawer.classList.remove('open');drawer.removeAttribute('data-account-id');return}const summary=describeAccount(account,now);drawer.classList.add('open');drawer.dataset.accountId=account.id;drawer.setAttribute('aria-label',account.label+' details');const meta=make('div','meta-grid');const allowance=summary.known?summary.known.remainingPct+'% left · '+(account.plan||'plan unknown'):(account.plan||'Allowance unavailable');const allowanceItem=metaItem('Allowance / Plan',allowance,summary.known?'':'fog');const allowanceValue=allowanceItem.querySelector('.meta-value');allowanceValue.append(stateChip(summary,account.status==='unavailable'&&Boolean(account.error)));const provenanceValue=summary.known?.provenance||'unavailable';const provenance=make('span','chip '+(provenanceValue==='observed'?'observed':'unavailable'),provenanceValue);provenance.setAttribute('aria-label','Provenance: '+provenanceValue);allowanceValue.append(provenance);const readingAt=summary.known?.observedAt||account.credits?.observedAt||account.observedAt;const resetText=summary.known?countdown(summary.known.resetAt,now):'reset ?';const usage=account.usage;let sessionText=usage?number(usage.sessionsLast7d)+' sessions · '+number(usage.sessionsLast24h)+' in 24h':'No usage reading';if(typeof usage?.cost==='number')sessionText+=' · $'+usage.cost.toFixed(2);meta.append(allowanceItem,metaItem('Reading age',age(readingAt,now)),metaItem('Reset countdown',resetText),metaItem('7d sessions & cost',sessionText));drawer.append(meta,expandedChart(account),modelTable(account));if(account.status==='unavailable'&&account.error)drawer.append(make('div','error-line','! '+account.error));for(const note of account.notes||[])drawer.append(make('div','notes',note))}
+function syncOpenState(focusId){for(const button of cellButtons)button.setAttribute('aria-expanded',String(button.dataset.accountId===openAccountId));const account=hudData?.accounts.find((item)=>item.id===openAccountId);renderDrawer(account||null,Date.parse(hudData?.generatedAt)||Date.now());if(focusId){const button=cellButtons.find((item)=>item.dataset.accountId===focusId);button?.focus()}}
+function toggleDrawer(id){openAccountId=openAccountId===id?null:id;syncOpenState()}
+function navigateCells(event,index){if(event.key!=='ArrowLeft'&&event.key!=='ArrowRight'&&event.key!=='Escape')return;if(event.key==='Escape'){if(openAccountId){const id=openAccountId;openAccountId=null;syncOpenState(id);event.preventDefault()}return}const direction=event.key==='ArrowRight'?1:-1;const next=(index+direction+cellButtons.length)%cellButtons.length;const nextId=cellButtons[next]?.dataset.accountId;if(openAccountId)openAccountId=nextId;syncOpenState(nextId);event.preventDefault()}
+function render(data){hudData=data;const now=Date.parse(data.generatedAt)||Date.now();updated.textContent='Updated '+new Date(now).toISOString().slice(11,16)+' UTC';recommendation.textContent=data.recommendation;recommendation.title=data.recommendation;rail.className='status-rail '+(data.recommendation.startsWith('Route next work to')?'recommended':data.accounts.length===0||data.accounts.every((account)=>gaugeKind(account)==='fog')?'fogged':'advisory');for(const old of strip.querySelectorAll('.account-cell'))old.remove();cellButtons=[];data.accounts.forEach((account,index)=>{const button=accountButton(account,index,now);cellButtons.push(button);strip.insertBefore(button,strip.querySelector('.strip-meta'))});if(!data.accounts.some((account)=>account.id===openAccountId))openAccountId=null;syncOpenState()}
+document.addEventListener('pointerdown',(event)=>{if(!openAccountId)return;if(drawer.contains(event.target)||cellButtons.some((button)=>button.contains(event.target)))return;openAccountId=null;syncOpenState()});
+document.addEventListener('keydown',(event)=>{if(event.key==='Escape'&&openAccountId){const id=openAccountId;openAccountId=null;syncOpenState(id);event.preventDefault()}});
+async function tick(){try{const response=await fetch('/api/hud',{cache:'no-store'});if(!response.ok)throw new Error('HTTP '+response.status);render(await response.json())}catch{recommendation.textContent='HUD server unreachable.';recommendation.title='HUD server unreachable.';rail.className='status-rail advisory'}}
 tick();setInterval(tick,30000);
 </script></body></html>`;
