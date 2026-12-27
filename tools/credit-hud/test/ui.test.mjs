@@ -30,18 +30,19 @@ test('page contains the Liquid Glass normalized chart, axis, and interactions', 
   assert.match(PAGE, /document\.addEventListener\('pointerdown'/);
   assert.match(PAGE, /Y-axis: % of weekly quota when known, otherwise normalized against each harness's historical weekly baseline or 7-day share across silos/);
   for (const token of [
-    '#070A12',
-    'radial-gradient(580px circle at 16% 0%, rgba(56,189,248,0.16), transparent 60%)',
-    'radial-gradient(520px circle at 56% 6%, rgba(52,211,153,0.13), transparent 58%)',
-    'radial-gradient(480px circle at 88% 4%, rgba(99,102,241,0.14), transparent 55%)',
-    'backdrop-filter:blur(28px) saturate(180%)',
-    'border-radius:20px',
-    'background:rgba(14, 18, 29, 0.74)',
-    'backdrop-filter:blur(32px) saturate(180%)',
+    '#050814',
+    'radial-gradient(620px 320px at 14% 12%,rgba(56,189,248,0.42),transparent 68%)',
+    'radial-gradient(540px 300px at 52% 8%,rgba(16,185,129,0.34),transparent 66%)',
+    'radial-gradient(580px 340px at 86% 16%,rgba(139,92,246,0.38),transparent 68%)',
+    'radial-gradient(460px 260px at 34% 28%,rgba(244,114,182,0.20),transparent 65%)',
+    'backdrop-filter:blur(22px) saturate(210%) brightness(1.12)',
+    'border-radius:26px',
+    'background:rgba(12,16,28,0.34)',
+    'backdrop-filter:blur(28px) saturate(200%)',
     'font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif',
-    'border-radius:8px 8px 4px 4px',
-    'linear-gradient(180deg, rgba(96,165,250,0.92), rgba(59,130,246,0.78))',
-    'border:1.5px dashed rgba(96,165,250,0.65);border-top:none',
+    'border-radius:10px 10px 6px 6px',
+    'linear-gradient(180deg,rgba(125,211,252,0.92),rgba(59,130,246,0.75))',
+    'border:1.5px dashed rgba(125,211,252,0.72);border-top:none',
     'repeat(4,minmax(0,1fr))',
   ]) {
     assert.ok(PAGE.includes(token), `missing design token ${token}`);
@@ -55,7 +56,7 @@ test('page contains no daily chart markup or UTC day labels', () => {
 });
 
 test('HUD uses a dedicated micro-row, label band, and 2x4 layout at 800px', () => {
-  assert.match(PAGE, /\.hud-header\{height:22px/);
+  assert.match(PAGE, /\.hud-header\{height:44px/);
   assert.match(PAGE, /\.bar-plot\{[^}]*height:64px/);
   assert.match(PAGE, /\.label-band\{[^}]*height:34px;[^}]*margin-top:8px/);
   assert.match(PAGE, /\.status-rail\{min-height:34px/);
@@ -153,7 +154,7 @@ test('drawer renders four glass metadata wells and the model table', () => {
   assert.match(PAGE, /\.meta-item\{[^}]*background:rgba\(255,255,255,0\.04\)/);
   assert.match(PAGE, /\.chip\{[^}]*white-space:nowrap/);
   assert.match(PAGE, /basis-caption/);
-  assert.match(PAGE, /padding:14px 14px 14px/);
+  assert.match(PAGE, /\.drawer\{[^}]*padding:14px(?:;|\s)/);
   assert.match(PAGE, /\.drawer\.scrollable\{mask-image:linear-gradient/);
   assert.match(PAGE, /drawer\.scrollHeight>drawer\.clientHeight/);
 });
@@ -175,4 +176,71 @@ test('zero-token models collapse behind an accessible persistent toggle', () => 
   assert.match(PAGE, /toggle\.setAttribute\('aria-expanded',String\(expanded\)\)/);
   assert.match(PAGE, /expandedUnusedModels\.add\(account\.id\)/);
   assert.match(PAGE, /if\(expanded\)for\(const model of unusedModels\)/);
+});
+
+test('refraction filter is defined exactly and referenced only by glass after layers', () => {
+  assert.match(PAGE, /<filter id="liquid-lens">/);
+  assert.match(PAGE, /<feTurbulence[^>]*baseFrequency="0\.012"[^>]*numOctaves="2"/);
+  assert.match(PAGE, /<feDisplacementMap[^>]*scale="6"/);
+  const references = PAGE.match(/filter:url\(#liquid-lens\)/g) || [];
+  assert.equal(references.length, 1);
+  assert.match(PAGE, /\.hud::after,\.drawer::after\{[^}]*filter:url\(#liquid-lens\)/);
+  assert.doesNotMatch(PAGE, /(?:\.hud|\.drawer)(?!::after)\{[^}]*filter:url\(#liquid-lens\)/);
+});
+
+test('Clear and Tinted form a persisted keyboard radiogroup', () => {
+  assert.match(PAGE, /role="radiogroup" aria-label="Glass style"/);
+  assert.match(PAGE, /role="radio" aria-checked="true" data-glass-mode="clear">Clear</);
+  assert.match(PAGE, /role="radio" aria-checked="false" data-glass-mode="tinted">Tinted</);
+  assert.match(PAGE, /localStorage\.getItem\('credit-hud-glass'\)/);
+  assert.match(PAGE, /localStorage\.setItem\('credit-hud-glass',selected\)/);
+  assert.match(PAGE, /try\{initialGlass=localStorage\.getItem/);
+  assert.match(PAGE, /if\(persist\)try\{localStorage\.setItem/);
+  assert.match(PAGE, /document\.documentElement\.dataset\.glass=selected/);
+  assert.match(PAGE, /glassOptions\.forEach[\s\S]*?event\.key!=='ArrowLeft'&&event\.key!=='ArrowRight'/);
+});
+
+test('compact header controls retain 44px hit areas and quota fills share the capsule gloss', () => {
+  assert.match(PAGE, /\.glass-option\{[^}]*height:44px/);
+  assert.match(PAGE, /\.legend-button\{[^}]*width:44px;height:44px/);
+  assert.match(PAGE, /\.unused-toggle\{[^}]*min-height:44px/);
+  assert.match(PAGE, /\.glass-toggle\{[^}]*height:24px/);
+  assert.match(PAGE, /\.bar-fill\.quota\.amber\{[^}]*inset 1px 1px 0 rgba\(255,255,255,0\.55\),inset -1px -1px 2px rgba\(0,0,0,0\.22\)/);
+  assert.match(PAGE, /\.bar-fill\.quota\.coral\{[^}]*inset 1px 1px 0 rgba\(255,255,255,0\.55\),inset -1px -1px 2px rgba\(0,0,0,0\.22\)/);
+});
+
+test('glass surfaces have masked rims and accessibility fallbacks', () => {
+  assert.match(PAGE, /\.hud::before,\.drawer::before\{[^}]*padding:1\.25px/);
+  assert.match(PAGE, /-webkit-mask-composite:xor/);
+  assert.match(PAGE, /mask-composite:exclude/);
+  assert.match(PAGE, /pointer-events:none/);
+  assert.match(PAGE, /@media\(prefers-reduced-transparency:reduce\)/);
+  assert.match(PAGE, /html\[data-glass="tinted"\] \.hud\{background:#121724;border:1px solid #2A3448/);
+  assert.match(PAGE, /html\[data-glass="tinted"\] \.drawer\{background:#0E1320;border:1px solid #2A3448/);
+  assert.match(PAGE, /@media\(prefers-reduced-motion:reduce\)/);
+  assert.match(PAGE, /\.selection-pill,\.drawer-shell,\.drawer,\.glass-thumb\{transition:none\}/);
+});
+
+test('one shared selection pill follows the active cell in both axes', () => {
+  assert.match(PAGE, /class="selection-pill" id="selection-pill" aria-hidden="true"/);
+  assert.match(PAGE, /\.selection-pill\{[^}]*pointer-events:none/);
+  assert.match(PAGE, /transition:transform 340ms cubic-bezier\(0\.22,1\.28,0\.36,1\)/);
+  assert.match(PAGE, /selectionPill\.style\.transform='translate3d\('\+active\.offsetLeft\+'px,'\+active\.offsetTop\+'px,0\)'/);
+  assert.match(PAGE, /requestAnimationFrame\(positionSelectionPill\)/);
+  assert.match(PAGE, /window\.addEventListener\('resize'/);
+});
+
+test('drawer uses a detached grid-row animation and is inert while closed', () => {
+  assert.match(PAGE, /\.drawer-shell\{[^}]*grid-template-rows:0fr/);
+  assert.match(PAGE, /\.drawer-shell\.open\{grid-template-rows:1fr;margin-top:10px/);
+  assert.match(PAGE, /\.drawer\{[^}]*transform:translateY\(-6px\)/);
+  assert.match(PAGE, /\.drawer-shell\.open \.drawer\{transform:translateY\(0\)\}/);
+  assert.match(PAGE, /drawerShell\.inert=true/);
+  assert.match(PAGE, /drawerShell\.inert=false/);
+  assert.doesNotMatch(PAGE, /\.drawer\.open\{display:block\}/);
+});
+
+test('page never assigns HTML strings into the DOM', () => {
+  assert.doesNotMatch(PAGE, /\.innerHTML\s*=/);
+  assert.doesNotMatch(PAGE, /insertAdjacentHTML/);
 });

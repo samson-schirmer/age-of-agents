@@ -17,9 +17,12 @@ node tools/credit-hud/credit-hud.mjs --help
 Open `http://127.0.0.1:8791/`. `/api/hud` returns the JSON the page renders.
 `CREDIT_HUD_CONFIG=<path>` may replace `--config`; `--stale-after-min` (default 15) sets reading-age decay.
 
-The page is an iOS-style dark Liquid Glass HUD with one vertical capsule bar per
-account silo. Ambient light orbs, a rounded floating HUD pill, and a detached
-glass details drawer keep the dense data readable without changing its meaning.
+The page is an iOS 26-style dark Liquid Glass HUD with one vertical capsule bar per
+account silo. Four luminous wallpaper orbs refract through a rounded floating HUD
+pill and detached details drawer. A compact Clear/Tinted glass control persists the
+preferred contrast treatment, while reduced-transparency and reduced-motion system
+settings replace refraction and spring movement with opaque, still surfaces. A shared
+liquid selection lens follows the active silo into the responsive two-row layout.
 At 800px and below, the eight silos wrap into two rows of four with a repeated
 percentage axis and no horizontal page scroll. Each bar
 shows normalized weekly usage: consumed quota when an allowance is known,
