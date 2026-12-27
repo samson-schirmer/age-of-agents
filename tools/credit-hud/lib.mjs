@@ -1,17 +1,23 @@
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
+import { readCodexUsage, readClaudeUsage, addDaily, CLASSES, tokenSum, utcDate, DAY_MS } from './adapters.mjs';
 
 export const DEFAULT_STALE_AFTER_MIN = 15;
 export const USAGE_COLUMNS = ['cost', 'tokens_input', 'tokens_output', 'tokens_reasoning', 'tokens_cache_read', 'tokens_cache_write', 'model', 'time_created', 'time_updated'];
 const ALLOWANCE_HINT = /quota|allowance|remaining|rate_?limit|reset|limit_window/i;
 
-export function loadRegistry({ configPath, dbPath, label } = {}) {
+export function loadRegistry({ configPath, dbPath, codexDir, claudeDirs, claudeDir, label } = {}) {
   const entries = [];
   if (configPath) {
     const raw = JSON.parse(readFileSync(configPath, 'utf8'));
     if (Array.isArray(raw?.accounts)) entries.push(...raw.accounts);
   }
-  if (dbPath) entries.push({ id: label || 'opencode', label: label || 'OpenCode', harness: 'opencode', dbPath, optIn: true });
+  const claude = [...(claudeDirs ?? []), ...(claudeDir ? [claudeDir] : [])];
+  const sources = (dbPath ? 1 : 0) + (codexDir ? 1 : 0) + claude.length;
+  const lab = (d) => (sources === 1 && label ? label : d);
+  if (dbPath) entries.push({ id: lab('opencode'), label: lab('OpenCode'), harness: 'opencode', dbPath, optIn: true });
+  if (codexDir) entries.push({ id: lab('codex'), label: lab('Codex'), harness: 'codex', codexDir, optIn: true });
+  claude.forEach((d, i) => entries.push({ id: lab(i ? `claude-${i + 1}` : 'claude'), label: lab(i ? `Claude ${i + 1}` : 'Claude'), harness: 'claude', claudeDir: d, optIn: true }));
   return entries.filter((e) => e && e.optIn === true && typeof e.id === 'string');
 }
 
@@ -74,7 +80,7 @@ export function readOpenCodeUsage(dbPath, now = Date.now(), queryLog = []) {
     const rows = run('SELECT cost, tokens_input, tokens_output, tokens_reasoning, tokens_cache_read, tokens_cache_write, model, time_created, time_updated FROM session');
     const tokens = { input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 };
     let cost = 0, last = 0, d1 = 0, d7 = 0;
-    const by = new Map();
+    const by = new Map(), daily = {};
     for (const r of rows) {
       tokens.input += r.tokens_input || 0;
       tokens.output += r.tokens_output || 0;
@@ -84,6 +90,7 @@ export function readOpenCodeUsage(dbPath, now = Date.now(), queryLog = []) {
       cost += r.cost || 0;
       const act = Math.max(r.time_updated || 0, r.time_created || 0);
       if (act > last) last = act;
+      if (act) addDaily(daily, act, { input: r.tokens_input || 0, output: r.tokens_output || 0, reasoning: r.tokens_reasoning || 0, cacheRead: r.tokens_cache_read || 0, cacheWrite: r.tokens_cache_write || 0 }, 1);
       if (act >= now - 864e5) d1++;
       if (act >= now - 7 * 864e5) d7++;
       const { provider, model } = parseModel(r.model);
@@ -102,7 +109,7 @@ export function readOpenCodeUsage(dbPath, now = Date.now(), queryLog = []) {
       usage: {
         sessions: rows.length, sessionsLast24h: d1, sessionsLast7d: d7, tokens, cost,
         lastActivityAt: last ? new Date(last).toISOString() : null,
-        byModel: [...by.values()].sort((a, b) => b.sessions - a.sessions),
+        byModel: [...by.values()].sort((a, b) => b.sessions - a.sessions), daily,
       },
     };
   } catch (err) {
@@ -112,22 +119,156 @@ export function readOpenCodeUsage(dbPath, now = Date.now(), queryLog = []) {
   }
 }
 
-export function buildRow(entry, now = Date.now(), staleAfterMin = DEFAULT_STALE_AFTER_MIN, queryLog = []) {
-  const observedAt = new Date(now).toISOString();
-  const windows = buildWindows(entry.declared, now, staleAfterMin);
-  const row = {
-    id: entry.id, label: entry.label || entry.id, harness: entry.harness || 'opencode',
-    status: 'ok', error: null, observedAt, usageProvenance: 'observed', usage: null, windows,
-    tightest: tightestKnown(windows),
-    unknownWindows: windows.filter((w) => w.remainingPct === null).map((w) => w.windowRef),
-  };
-  if (!entry.dbPath || (entry.harness && entry.harness !== 'opencode')) {
-    row.status = 'unavailable'; row.error = 'no supported data source configured';
-    return row;
+const clamp = (v, lo = 0, hi = 100) => Math.min(hi, Math.max(lo, v));
+const round2 = (v) => Math.round(v * 100) / 100;
+const isoOrNull = (ms) => (Number.isFinite(ms) ? new Date(ms).toISOString() : null);
+
+function parseResetAt(v) {
+  if (typeof v === 'number' && Number.isFinite(v)) return isoOrNull(v < 1e12 ? v * 1000 : v);
+  if (typeof v === 'string' && v) {
+    const iso = /^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v}T00:00:00Z` : v;
+    return isoOrNull(Date.parse(iso));
   }
-  const res = readOpenCodeUsage(entry.dbPath, now, queryLog);
-  if (res.ok) row.usage = res.usage;
-  else { row.status = 'unavailable'; row.error = res.error; row.usageProvenance = 'unknown'; }
+  return null;
+}
+
+function observedWindow(ref, usedPct, resetAt, observedAt, now, stale, extra = {}) {
+  return {
+    windowRef: ref, remainingPct: round2(clamp(100 - usedPct)), resetAt, provenance: 'observed',
+    observedAt, freshness: freshnessOf(observedAt, now, stale), ...extra,
+  };
+}
+
+function codexSignals(rlEntry, now, stale) {
+  const out = { windows: [], credits: null, plan: null };
+  if (!rlEntry) return out;
+  const { rl, timestamp } = rlEntry;
+  if (typeof rl.plan_type === 'string') out.plan = rl.plan_type;
+  for (const ref of ['primary', 'secondary']) {
+    const w = rl[ref];
+    if (!w || typeof w !== 'object' || typeof w.used_percent !== 'number') continue;
+    out.windows.push(observedWindow(ref, w.used_percent, parseResetAt(w.resets_at), timestamp, now, stale,
+      typeof w.window_minutes === 'number' ? { windowMinutes: w.window_minutes } : {}));
+  }
+  const c = rl.credits;
+  if (c && typeof c === 'object') {
+    const bal = c.balance === null || c.balance === undefined || c.balance === '' ? NaN : Number(c.balance);
+    const unlimited = c.unlimited === true;
+    if (unlimited || Number.isFinite(bal)) {
+      out.credits = {
+        balance: Number.isFinite(bal) ? round2(bal) : null, unlimited, hasCredits: c.has_credits === true,
+        display: unlimited ? 'Unlimited' : `${bal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} credits`,
+        provenance: 'observed', observedAt: timestamp, freshness: freshnessOf(timestamp, now, stale),
+      };
+    }
+  }
+  return out;
+}
+
+export const COPILOT_URL = 'https://api.github.com/copilot_internal/user';
+const COPILOT_TTL_MS = 60000, COPILOT_FAIL_TTL_MS = 10000;
+const defaultCopilotCache = new Map();
+
+export function parseCopilotQuota(json, now, stale) {
+  const snaps = json?.quota_snapshots;
+  if (!snaps || typeof snaps !== 'object') return null;
+  const resetAt = parseResetAt(json.quota_reset_date_utc ?? json.quota_reset_date);
+  const fetchedAt = new Date(now).toISOString();
+  const windows = [], notes = [];
+  for (const [name, s] of Object.entries(snaps)) {
+    if (!s || typeof s !== 'object') continue;
+    if (s.unlimited === true) { notes.push(`Copilot ${name}: unlimited`); continue; }
+    if (s.has_quota === false) { notes.push(`Copilot ${name}: no quota`); continue; }
+    let pct = typeof s.percent_remaining === 'number' ? s.percent_remaining : null;
+    if (pct === null && typeof s.remaining === 'number' && typeof s.entitlement === 'number' && s.entitlement > 0) pct = (s.remaining / s.entitlement) * 100;
+    if (pct === null || !Number.isFinite(pct)) continue;
+    const at = typeof s.timestamp_utc === 'string' && !Number.isNaN(Date.parse(s.timestamp_utc)) ? new Date(Date.parse(s.timestamp_utc)).toISOString() : fetchedAt;
+    const extra = {};
+    if (typeof s.entitlement === 'number') extra.entitlement = s.entitlement;
+    if (typeof s.remaining === 'number') extra.remaining = s.remaining;
+    windows.push(observedWindow(name, 100 - clamp(pct), resetAt, at, now, stale, extra));
+  }
+  return { windows, notes };
+}
+
+export async function fetchCopilotQuota(entry, { now, staleAfterMin, fetcher, env, cache }) {
+  const cfg = entry.copilotQuota;
+  if (entry.optIn !== true || !cfg || typeof cfg !== 'object') return null;
+  const name = cfg.tokenEnvVar;
+  if (typeof name !== 'string' || !name) return { windows: [], notes: ['Copilot quota not fetched: tokenEnvVar not configured'] };
+  const token = env[name];
+  if (!token) return { windows: [], notes: [`Copilot quota not fetched: token env var not set (${name})`] };
+  const hit = cache.get(entry.id);
+  if (hit && now - hit.at < hit.ttl) return hit.result;
+  let result, ttl = COPILOT_TTL_MS;
+  try {
+    const res = await fetcher(COPILOT_URL, {
+      headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', 'User-Agent': 'credit-hud' },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res?.ok) throw new Error(`HTTP ${Number(res?.status) || 'error'}`);
+    const parsed = parseCopilotQuota(await res.json(), now, staleAfterMin);
+    if (!parsed) throw new Error('unexpected response');
+    result = parsed;
+  } catch (err) {
+    const m = /^(HTTP \d+|HTTP error|unexpected response)$/.test(err?.message) ? err.message : 'request failed';
+    result = { windows: [], notes: [`Copilot quota fetch failed: ${m}`] };
+    ttl = COPILOT_FAIL_TTL_MS;
+  }
+  cache.set(entry.id, { at: now, ttl, result });
+  return result;
+}
+
+export function buildWeekly(daily, windows, now) {
+  const days = [];
+  for (let i = 6; i >= 0; i--) {
+    const date = utcDate(now - i * DAY_MS);
+    const d = daily?.[date];
+    const classes = {};
+    for (const k of CLASSES) classes[k] = d?.[k] || 0;
+    days.push({ date, tokens: tokenSum(classes), sessions: d?.sessions || 0, classes });
+  }
+  const peakTokens = Math.max(0, ...days.map((d) => d.tokens));
+  const totalTokens = days.reduce((s, d) => s + d.tokens, 0);
+  const base = { timezone: 'UTC', days, peakTokens, totalTokens, note: peakTokens === 0 ? 'no usage in last 7 days' : null };
+  const q = tightestKnown(windows.filter((w) => w.provenance === 'observed' || w.provenance === 'declared'));
+  if (!q) return { ...base, mode: 'relative', label: '7d relative (scaled to own peak)', quota: null };
+  const usedPct = round2(100 - q.remainingPct);
+  let pacing = null;
+  const resetMs = Date.parse(q.resetAt);
+  if (typeof q.windowMinutes === 'number' && q.windowMinutes > 0 && !Number.isNaN(resetMs)) {
+    const elapsedPct = round2(clamp((1 - (resetMs - now) / (q.windowMinutes * 60000)) * 100));
+    pacing = { elapsedPct, usedPct, text: `used ${usedPct}% vs ${elapsedPct}% of window elapsed` };
+  }
+  const quota = { windowRef: q.windowRef, provenance: q.provenance, remainingPct: q.remainingPct, usedPct, resetAt: q.resetAt ?? null, freshness: q.freshness, pacing };
+  return { ...base, mode: 'quota', quota, label: `Quota window: ${q.remainingPct}% remaining · ${pacing ? `weekly pacing ${pacing.text}` : 'weekly pacing unknown (window length or reset not known)'}` };
+}
+
+export function buildRow(entry, now = Date.now(), staleAfterMin = DEFAULT_STALE_AFTER_MIN, queryLog = [], copilot = null) {
+  const observedAt = new Date(now).toISOString();
+  const harness = entry.harness || 'opencode';
+  const row = {
+    id: entry.id, label: entry.label || entry.id, harness,
+    status: 'ok', error: null, observedAt, usageProvenance: 'observed', usage: null,
+    plan: null, credits: null, notes: [...(copilot?.notes ?? [])],
+  };
+  let res = null, rl = null;
+  if (harness === 'opencode' && entry.dbPath) res = readOpenCodeUsage(entry.dbPath, now, queryLog);
+  else if (harness === 'codex' && entry.codexDir) { res = readCodexUsage(entry.codexDir, now); rl = codexSignals(res.rateLimits, now, staleAfterMin); }
+  else if (harness === 'claude' && entry.claudeDir) res = readClaudeUsage(entry.claudeDir, now);
+  const observed = [...(rl?.windows ?? []), ...(copilot?.windows ?? [])];
+  const declared = Array.isArray(entry.declared?.windows) && entry.declared.windows.length ? buildWindows(entry.declared, now, staleAfterMin) : [];
+  const windows = [...observed, ...declared];
+  if (!windows.length) windows.push(...buildWindows(null, now, staleAfterMin));
+  row.windows = windows;
+  row.tightest = tightestKnown(windows);
+  row.unknownWindows = windows.filter((w) => w.remainingPct === null).map((w) => w.windowRef);
+  if (rl) { row.plan = rl.plan; row.credits = rl.credits; }
+  if (res?.ok) row.usage = res.usage;
+  else if (res) { row.status = 'unavailable'; row.error = res.error; row.usageProvenance = 'unknown'; }
+  else if (!observed.length) { row.status = 'unavailable'; row.error = 'no supported data source configured'; }
+  else row.usageProvenance = 'unknown';
+  row.weekly = buildWeekly(row.usage?.daily, windows, now);
   return row;
 }
 
@@ -135,7 +276,7 @@ export function recommend(rows, now = Date.now()) {
   if (!rows.length) return 'No recommendation — no accounts are opted in.';
   const cands = rows
     .map((r) => ({ r, w: tightestKnown(r.windows.filter((w) => w.freshness === 'fresh')) }))
-    .filter((c) => c.w && (c.w.provenance === 'declared' || c.w.provenance === 'measured'));
+    .filter((c) => c.w && (['declared', 'measured', 'observed'].includes(c.w.provenance)));
   if (!cands.length) {
     const anyStale = rows.some((r) => r.windows.some((w) => w.remainingPct !== null && w.freshness === 'stale'));
     return anyStale
@@ -148,14 +289,45 @@ export function recommend(rows, now = Date.now()) {
   return `Route next work to ${r.label} (${w.provenance} ${w.remainingPct}% remaining, read ${age}m ago).`;
 }
 
-export function buildHud(entries, { now = Date.now(), staleAfterMin = DEFAULT_STALE_AFTER_MIN, queryLog = [] } = {}) {
-  const accounts = entries.map((e) => buildRow(e, now, staleAfterMin, queryLog));
+function finishHud(accounts, now, staleAfterMin) {
   return { generatedAt: new Date(now).toISOString(), accounts, recommendation: recommend(accounts, now), staleAfterMin };
 }
 
-export function checkSignals(entries, now = Date.now()) {
+export function buildHud(entries, { now = Date.now(), staleAfterMin = DEFAULT_STALE_AFTER_MIN, queryLog = [] } = {}) {
+  return finishHud(entries.map((e) => buildRow(e, now, staleAfterMin, queryLog)), now, staleAfterMin);
+}
+
+export async function buildHudAsync(entries, { now = Date.now(), staleAfterMin = DEFAULT_STALE_AFTER_MIN, queryLog = [], fetcher = globalThis.fetch, env = process.env, cache = defaultCopilotCache } = {}) {
+  const accounts = [];
+  for (const e of entries) {
+    const cp = await fetchCopilotQuota(e, { now, staleAfterMin, fetcher, env, cache });
+    accounts.push(buildRow(e, now, staleAfterMin, queryLog, cp));
+  }
+  return finishHud(accounts, now, staleAfterMin);
+}
+
+export function checkSignals(entries, now = Date.now(), env = process.env) {
   return entries.map((e) => {
-    const out = { id: e.id, label: e.label || e.id, readable: false, sessionTable: false, usageColumns: [], allowanceColumns: [], allowance: 'unavailable', sessionCount: null, lastActivityAt: null, error: null };
+    const harness = e.harness || 'opencode';
+    const out = { id: e.id, label: e.label || e.id, harness, readable: false, sessionTable: false, usageColumns: [], allowanceColumns: [], allowance: 'unavailable', sessionCount: null, lastActivityAt: null, filesFound: null, rateLimitSignals: null, error: null };
+    if (e.copilotQuota && typeof e.copilotQuota === 'object') {
+      const n = e.copilotQuota.tokenEnvVar;
+      out.copilotQuota = { configured: typeof n === 'string' && n.length > 0, envVarSet: typeof n === 'string' && n.length > 0 && !!env[n] };
+    }
+    if (harness === 'codex' || harness === 'claude') {
+      const dir = harness === 'codex' ? e.codexDir : e.claudeDir;
+      if (!dir) { out.error = 'no directory configured'; return out; }
+      const res = harness === 'codex' ? readCodexUsage(dir, now) : readClaudeUsage(dir, now);
+      out.readable = res.ok;
+      if (!res.ok) { out.error = res.error; return out; }
+      out.filesFound = res.files; out.sessionCount = res.usage.sessions; out.lastActivityAt = res.usage.lastActivityAt;
+      if (harness === 'codex') {
+        const sig = codexSignals(res.rateLimits, now, DEFAULT_STALE_AFTER_MIN);
+        out.rateLimitSignals = { credits: !!sig.credits, windows: sig.windows.length };
+        out.allowance = sig.windows.length ? 'observed windows' : sig.credits ? 'credit balance only (no ceiling)' : 'unavailable';
+      }
+      return out;
+    }
     if (!e.dbPath) { out.error = 'no dbPath'; return out; }
     const res = readOpenCodeUsage(e.dbPath, now);
     out.readable = res.ok || res.columns.length > 0;
