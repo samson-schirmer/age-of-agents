@@ -17,7 +17,11 @@ node tools/credit-hud/credit-hud.mjs --help
 Open `http://127.0.0.1:8791/`. `/api/hud` returns the JSON the page renders.
 `CREDIT_HUD_CONFIG=<path>` may replace `--config`; `--stale-after-min` (default 15) sets reading-age decay.
 
-The page is a compact top HUD with one vertical bar per account silo. Each bar
+The page is an iOS-style dark Liquid Glass HUD with one vertical capsule bar per
+account silo. Ambient light orbs, a rounded floating HUD pill, and a detached
+glass details drawer keep the dense data readable without changing its meaning.
+At 800px and below, the eight silos wrap into two rows of four with a repeated
+percentage axis and no horizontal page scroll. Each bar
 shows normalized weekly usage: consumed quota when an allowance is known,
 usage versus that harness's own historical weekly average when the comparison
 is reliable, or its share of trailing seven-day usage across the listed silos.
@@ -26,6 +30,7 @@ label below each bar gives its observation state and raw context such as credits
 trailing tokens, idle, unread, or `no snapshot`. Select a bar to open the single shared
 details drawer for allowance provenance, normalization basis, reading/reset age,
 seven-day sessions and tokens/cost, token classes by model, errors, and notes.
+Models with zero total tokens are collapsed behind an accessible show/hide row.
 Re-select it, click outside, or press Escape to close; Left/Right Arrow moves
 between bars. The open drawer survives the 30-second refresh.
 
